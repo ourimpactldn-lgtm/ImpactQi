@@ -50,28 +50,31 @@ test('offers clear service topics without requiring a finished brief', () => {
   assert.match(reply, /no commitment/i);
 });
 
-test('explains current membership benefits without promising coming-soon resources', () => {
+test('summarizes membership benefits briefly without promising coming-soon resources', () => {
   const reply = buildProfessionalReply('What are the benefits of membership?');
 
-  assert.match(reply, /member-only films, interviews and research publications/i);
-  assert.match(reply, /Vacci-Nation/i);
-  assert.match(reply, /coming soon/i);
+  assert.match(reply, /exclusive films and research publications/i);
+  assert.match(reply, /training and events are planned/i);
   assert.match(reply, /\/members/i);
+  assert.ok(reply.length < 180, `Expected a concise reply, got ${reply.length} characters`);
 });
 
 test('gives current monthly and annual membership prices and subscription flow', () => {
   const reply = buildProfessionalReply('How much does membership cost monthly or annually?');
 
-  assert.match(reply, /£6\.99 per month/i);
-  assert.match(reply, /£76\.99 per year/i);
-  assert.match(reply, /sign in or create an account first/i);
+  assert.match(reply, /£6\.99 monthly/i);
+  assert.match(reply, /£76\.99 annually/i);
+  assert.match(reply, /films and research publications/i);
+  assert.match(reply, /\/members/i);
+  assert.ok(reply.length < 150, `Expected a concise reply, got ${reply.length} characters`);
 });
 
 test('distinguishes the newsletter from paid member access', () => {
   const reply = buildProfessionalReply('Is the newsletter the same as membership?');
 
-  assert.match(reply, /homepage newsletter is separate from Member Access/i);
+  assert.match(reply, /homepage newsletter is separate from paid Member Access/i);
   assert.match(reply, /paid membership/i);
+  assert.ok(reply.length < 140, `Expected a concise reply, got ${reply.length} characters`);
 });
 
 test('makes human escalation easy to request', async () => {
