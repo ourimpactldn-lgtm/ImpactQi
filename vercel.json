@@ -1,0 +1,11 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/reconcile-memberships",
+      "schedule": "0 4 * * *"
+    }
+  ],
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/" }
+  ]
+}

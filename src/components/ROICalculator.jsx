@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 const roiStyles = `
   @keyframes rotateGradient {
@@ -66,37 +66,40 @@ const roiStyles = `
   }
 `;
 
-const IMPLEMENTATION_COST = 15000;
-
 export default function ROICalculator({ onAutomation }) {
   const [employees, setEmployees] = useState(100);
   const [adminHours, setAdminHours] = useState(8);
-  const [hourlyRate, setHourlyRate] = useState(35);
-  const [manualProcesses, setManualProcesses] = useState(5);
+  const [hourlyRate, setHourlyRate] = useState(22);
+  const [automationRate, setAutomationRate] = useState(10);
+  const [implementationCost, setImplementationCost] = useState(15000);
 
   const [displayValues, setDisplayValues] = useState({
     hoursSaved: 0,
-    costSaving: 0,
+    annualValue: 0,
     roi: 0,
-    efficiency: 0,
+    paybackMonths: 0,
   });
+  const displayValuesRef = useRef(displayValues);
 
   const calculations = useMemo(() => {
-    const annualHoursSaved = Math.round(employees * adminHours * 52 * 0.2);
-    const annualCostSaving = Math.round(annualHoursSaved * hourlyRate);
-    const roiMultiple = (annualCostSaving / IMPLEMENTATION_COST).toFixed(2);
-    const efficiencyScore = Math.min(
-      100,
-      Math.round(((employees * adminHours * manualProcesses) / 1000) * 1.5)
+    const annualHoursSaved = Math.round(
+      employees * adminHours * 52 * (automationRate / 100)
     );
+    // This is the estimated value of released staff capacity, not guaranteed cash savings.
+    const annualCapacityValue = Math.round(annualHoursSaved * hourlyRate);
+    const roiPercentage =
+      ((annualCapacityValue - implementationCost) / implementationCost) * 100;
+    const paybackMonths = annualCapacityValue
+      ? (implementationCost / annualCapacityValue) * 12
+      : 0;
 
     return {
       hoursSaved: annualHoursSaved,
-      costSaving: annualCostSaving,
-      roi: roiMultiple,
-      efficiency: efficiencyScore,
+      annualValue: annualCapacityValue,
+      roi: Number(roiPercentage.toFixed(1)),
+      paybackMonths: Number(paybackMonths.toFixed(1)),
     };
-  }, [employees, adminHours, hourlyRate, manualProcesses]);
+  }, [employees, adminHours, hourlyRate, automationRate, implementationCost]);
 
   useEffect(() => {
     const animationDuration = 800;
@@ -105,21 +108,24 @@ export default function ROICalculator({ onAutomation }) {
 
     const intervals = [];
 
-    for (const key in calculations) {
+    for (const key of Object.keys(calculations)) {
       const target = calculations[key];
-      const start = displayValues[key];
+      const start = displayValuesRef.current[key];
       const diff = target - start;
+      const precision = key === "roi" || key === "paybackMonths" ? 1 : 0;
+      const multiplier = 10 ** precision;
 
       for (let i = 1; i <= steps; i++) {
         intervals.push(
           setTimeout(() => {
-            setDisplayValues((prev) => ({
-              ...prev,
+            const nextValues = {
+              ...displayValuesRef.current,
               [key]:
-                typeof target === "number"
-                  ? Math.round(start + (diff * i) / steps)
-                  : target,
-            }));
+                Math.round((start + (diff * i) / steps) * multiplier) /
+                multiplier,
+            };
+            displayValuesRef.current = nextValues;
+            setDisplayValues(nextValues);
           }, stepDuration * i)
         );
       }
@@ -129,8 +135,6 @@ export default function ROICalculator({ onAutomation }) {
   }, [calculations]);
 
   const formatCurrency = (value) => `£${value.toLocaleString()}`;
-  const formatPercentage = (value) => `${value}%`;
-
   return (
     <div style={{ width: "100%", display: "flex", flexDirection: "column" }}>
       <style>{roiStyles}</style>
@@ -164,7 +168,7 @@ export default function ROICalculator({ onAutomation }) {
               lineHeight: "1.6",
             }}
           >
-            See the financial impact of automation and AI on your organisation. Adjust the parameters below to calculate your potential savings.
+            Estimate the annual staff capacity released by automation and compare its value with a one-off implementation cost. Adjust the assumptions below to explore a scenario.
           </p>
 
           <div
@@ -178,7 +182,7 @@ export default function ROICalculator({ onAutomation }) {
             <div>
               <div className="roi-slider-group">
                 <div className="roi-slider-label">
-                  <span>Number of Employees</span>
+                  <span>Employees Affected</span>
                   <span className="roi-slider-value">{employees}</span>
                 </div>
                 <input
@@ -193,7 +197,7 @@ export default function ROICalculator({ onAutomation }) {
 
               <div className="roi-slider-group">
                 <div className="roi-slider-label">
-                  <span>Admin Hours per Week</span>
+                  <span>Admin Hours per Employee / Week</span>
                   <span className="roi-slider-value">{adminHours}</span>
                 </div>
                 <input
@@ -208,14 +212,14 @@ export default function ROICalculator({ onAutomation }) {
 
               <div className="roi-slider-group">
                 <div className="roi-slider-label">
-                  <span>Average Hourly Pay (£)</span>
+                  <span>Hourly Employment Cost (£)</span>
                   <span className="roi-slider-value">£{hourlyRate}</span>
                 </div>
                 <input
                   type="range"
                   min="15"
                   max="80"
-                  step="5"
+                  step="1"
                   value={hourlyRate}
                   onChange={(e) => setHourlyRate(Number(e.target.value))}
                   className="roi-slider"
@@ -224,15 +228,32 @@ export default function ROICalculator({ onAutomation }) {
 
               <div className="roi-slider-group">
                 <div className="roi-slider-label">
-                  <span>Number of Manual Processes</span>
-                  <span className="roi-slider-value">{manualProcesses}</span>
+                  <span>Admin Time Released by Automation</span>
+                  <span className="roi-slider-value">{automationRate}%</span>
                 </div>
                 <input
                   type="range"
-                  min="1"
-                  max="15"
-                  value={manualProcesses}
-                  onChange={(e) => setManualProcesses(Number(e.target.value))}
+                  min="5"
+                  max="80"
+                  step="5"
+                  value={automationRate}
+                  onChange={(e) => setAutomationRate(Number(e.target.value))}
+                  className="roi-slider"
+                />
+              </div>
+
+              <div className="roi-slider-group">
+                <div className="roi-slider-label">
+                  <span>One-off Implementation Cost</span>
+                  <span className="roi-slider-value">{formatCurrency(implementationCost)}</span>
+                </div>
+                <input
+                  type="range"
+                  min="5000"
+                  max="100000"
+                  step="5000"
+                  value={implementationCost}
+                  onChange={(e) => setImplementationCost(Number(e.target.value))}
                   className="roi-slider"
                 />
               </div>
@@ -248,24 +269,26 @@ export default function ROICalculator({ onAutomation }) {
 
               <div className="roi-kpi-card">
                 <div className="roi-kpi-value">
-                  {formatCurrency(displayValues.costSaving)}
+                  {formatCurrency(displayValues.annualValue)}
                 </div>
-                <div className="roi-kpi-label">Estimated Annual Saving</div>
+                <div className="roi-kpi-label">Annual Capacity Value</div>
               </div>
 
               <div className="roi-kpi-card">
-                <div className="roi-kpi-value">{displayValues.roi}x</div>
-                <div className="roi-kpi-label">ROI Multiple</div>
+                <div className="roi-kpi-value">{displayValues.roi}%</div>
+                <div className="roi-kpi-label">Year-one Net ROI</div>
               </div>
 
               <div className="roi-kpi-card">
-                <div className="roi-kpi-value">
-                  {formatPercentage(displayValues.efficiency)}
-                </div>
-                <div className="roi-kpi-label">Efficiency Score</div>
+                <div className="roi-kpi-value">{displayValues.paybackMonths} mo</div>
+                <div className="roi-kpi-label">Estimated Payback</div>
               </div>
             </div>
           </div>
+
+          <p style={{ color: "#94A3B8", fontSize: "13px", lineHeight: 1.6, margin: "0 0 24px" }}>
+            Estimate only: based on 52 working weeks and assumes the selected share of admin time is released. Capacity value is not guaranteed cash savings; ROI excludes ongoing costs, taxes and other benefits.
+          </p>
 
           <button
             className="roi-cta-btn"

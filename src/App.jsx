@@ -13,7 +13,15 @@ function useIsMobile() {
 }
 import Chatbot from "./components/Chatbot";
 import AIReadinessAssessment from "./components/AIReadinessAssessment";
-import ROICalculator from "./components/ROICalculator";
+import MembersPage from "./components/MembersPage";
+import TermsPage from "./components/TermsPage";
+import QuoteRequestPage from "./components/QuoteRequestPage";
+import BookConsultationPage from "./components/BookConsultationPage";
+import AdminQuotesPage from "./components/AdminQuotesPage";
+import { supabase } from "./lib/supabase";
+import { isFreeContent, isFreeResearchTitle, memberSignUpUrl } from "./lib/accessControl";
+import "./styles/quote-workflow.css";
+import "./styles/training-page.css";
 
 /* ---------------- GLOBAL STYLES (shared across components) ---------------- */
 const sectionTag = {
@@ -911,6 +919,20 @@ width: isMobile ? "calc(100% - 20px)" : "410px",
 /* ---------------- FILM PROJECT PAGE ---------------- */
 
 function FilmProjectsPage() {
+  const [subscriptionStatus, setSubscriptionStatus] = useState(null);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session?.user) return;
+      const { data: profile } = await supabase
+        .from("member_profiles")
+        .select("subscription_status")
+        .eq("id", data.session.user.id)
+        .maybeSingle();
+      setSubscriptionStatus(profile?.subscription_status || "inactive");
+    });
+  }, []);
+
   const project = {
     title: "Documentary Storytelling for Public Health and Community Impact",
     subtitle:
@@ -930,6 +952,7 @@ function FilmProjectsPage() {
 
   const selectedWorks = [
     {
+      slug: "vacci-nation",
       title: "Vacci-Nation",
       type: "Feature Film",
       description:
@@ -937,6 +960,7 @@ function FilmProjectsPage() {
       link: "https://youtu.be/54kEGQShgEs",
     },
     {
+      slug: "young-sutton-voices",
       title: "Young Sutton Voices - Understanding the Autism Spectrum",
       type: "Feature Film",
       description:
@@ -944,6 +968,7 @@ function FilmProjectsPage() {
       link: "https://www.youtube.com/watch?v=wKq1nso9XbA",
     },
     {
+      slug: "interview-vanessa-mccain",
       title: "Interview with Vanessa McCain",
       type: "Community Interview",
       description:
@@ -951,6 +976,7 @@ function FilmProjectsPage() {
       link: "https://youtu.be/vL9ouRH6D0A",
     },
     {
+      slug: "interview-abdurahman-sayed",
       title: "Interview with Abdurahman Sayed",
       type: "Community Interview",
       description:
@@ -1219,9 +1245,16 @@ function FilmProjectsPage() {
             {selectedWorks.map((item) => (
               <a
                 key={item.title}
-                href={item.link}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={isFreeContent("film", item.slug) || subscriptionStatus === "active" ? item.link : `/film/${item.slug}`}
+                target={isFreeContent("film", item.slug) || subscriptionStatus === "active" ? "_blank" : undefined}
+                rel={isFreeContent("film", item.slug) || subscriptionStatus === "active" ? "noopener noreferrer" : undefined}
+                onClick={(event) => {
+                  if (isFreeContent("film", item.slug)) return;
+                  event.preventDefault();
+                  if (subscriptionStatus !== "active") {
+                    window.location.assign(memberSignUpUrl(`/film/${item.slug}`));
+                  }
+                }}
                 className="premium-border-card"
                 style={{
                   textDecoration: "none",
@@ -1231,6 +1264,9 @@ function FilmProjectsPage() {
                   transition: "transform 0.3s, box-shadow 0.3s",
                 }}
               >
+                {!isFreeContent("film", item.slug) && (
+                  <span style={{ display: "inline-flex", marginBottom: 14, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(147,197,253,.22)", background: "rgba(96,165,250,.1)", color: "#BFDBFE", fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "1px" }}>Member</span>
+                )}
                 <div
                   style={{
                     borderRadius: "18px",
@@ -1408,12 +1444,10 @@ function FilmProjectsPage() {
               Let's discuss how film can amplify your message and drive real change.
             </p>
             <a
-              href="https://forms.office.com/r/qa1Z2eSKM1"
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/request-quote?service=Other"
               style={{ ...primaryButton, textDecoration: "none" }}
             >
-              Get a Quote for Your Film →
+              Talk about your film project →
             </a>
           </div>
         </div>
@@ -1889,6 +1923,39 @@ function AutomationImageCarousel() {
   );
 }
 
+function AgentCapabilityIcon({ type, index }) {
+  const gradientId = `agent-capability-gradient-${index}`;
+  const common = {
+    fill: "none",
+    stroke: `url(#${gradientId})`,
+    strokeWidth: 1.5,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+  };
+  const paths = {
+    strategy: <><path d="M12 3 4 7v4c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V7l-8-4Z" {...common} /><path d="M8 10h8M8 14h5" {...common} /></>,
+    development: <><rect x="4" y="5" width="16" height="14" rx="2" {...common} /><path d="m9 10-2 2 2 2m6-4 2 2-2 2m-2-5-2 6" {...common} /></>,
+    knowledge: <><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z" {...common} /><path d="M5 16a3 3 0 0 1 3-3h11M9 8h6m-6 4h4" {...common} /></>,
+    workflow: <><rect x="3" y="4" width="6" height="5" rx="1" {...common} /><rect x="15" y="15" width="6" height="5" rx="1" {...common} /><path d="M9 6.5h3a3 3 0 0 1 3 3V15m-3-3 3 3 3-3" {...common} /></>,
+    integration: <><circle cx="6" cy="12" r="2.5" {...common} /><circle cx="18" cy="6" r="2.5" {...common} /><circle cx="18" cy="18" r="2.5" {...common} /><path d="m8.3 10.9 7.4-3.8m-7.4 6 7.4 3.8" {...common} /></>,
+    oversight: <><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z" {...common} /><circle cx="12" cy="12" r="2.5" {...common} /></>,
+    governance: <><path d="M12 3 4 7v4c0 5 3.5 9.5 8 10 4.5-.5 8-5 8-10V7l-8-4Z" {...common} /><path d="m9 12 2 2 4-4" {...common} /></>,
+    evaluation: <><path d="M4 19V5m0 14h17" {...common} /><path d="m7 15 4-4 3 2 5-6m-3 0h3v3" {...common} /></>,
+  };
+
+  return (
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      {paths[type]}
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#60A5FA" />
+          <stop offset="100%" stopColor="#A855F7" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
 function AutomationAIPage() {
   const isMobile = useIsMobile();
   const surfaceCard = {
@@ -2022,7 +2089,7 @@ function AutomationAIPage() {
             marginBottom: "90px"
           }}
         >
-          This page showcases digital transformation solutions that improve service delivery, streamline business processes and enhance user engagement through workflow automation, intelligent services and integrated digital experiences.
+          We design Copilot Studio experiences and AI agents that connect people to trusted knowledge, support real work and fit responsibly into everyday services. From discovery and development to evaluation and ongoing optimisation, each solution is shaped around your users, data and governance needs.
         </p>
 
         <div
@@ -2104,7 +2171,7 @@ function AutomationAIPage() {
             marginBottom: "80px",
           }}
         >
-          <p style={sectionTag}>Interactive Demo</p>
+          <p style={sectionTag}>Copilot Studio</p>
           <h2
             style={{
               margin: "0 0 18px",
@@ -2115,7 +2182,7 @@ function AutomationAIPage() {
               maxWidth: "700px"
             }}
           >
-            AI Digital Assistant
+            Copilot experiences for service delivery
           </h2>
 
           <div
@@ -2129,8 +2196,8 @@ function AutomationAIPage() {
           >
             <div>
               <p style={{ ...automationText, marginBottom: "22px" }}>
-                This demonstration showcases how AI-powered conversational services can enhance user support, streamline access to information and improve digital service delivery. By providing immediate, context-aware assistance, organisations can reduce support demand, improve user experience and increase operational efficiency.
-                Example capabilities:
+                We design conversational experiences in Copilot Studio around real user journeys: grounded in approved content, connected to the right workflows, and clear about when a person should step in. The interface below illustrates one way an organisation could guide users through support and service tasks.
+                Example use cases:
               </p>
 
               <div style={{ display: "grid", gap: "14px" }}>
@@ -2158,8 +2225,8 @@ function AutomationAIPage() {
                   background: "rgba(255,255,255,0.03)"
                 }}
               >
-                <strong style={{ color: "white", fontSize: "15px" }}>AI Assistant Demo</strong>
-                <span style={{ color: "#93C5FD", fontSize: "13px", fontWeight: 700 }}>Demo ready</span>
+                <strong style={{ color: "white", fontSize: "15px" }}>Service agent concept</strong>
+                <span style={{ color: "#93C5FD", fontSize: "13px", fontWeight: 700 }}>Illustrative</span>
               </div>
 
               <div
@@ -2270,15 +2337,27 @@ function AutomationAIPage() {
 
         <div
           style={{
-            marginBottom: "100px",
+            marginBottom: "80px",
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
-            gap: "28px"
+            gap: "28px",
+            alignItems: "stretch",
           }}
-          className="automation-capability-grid"
+          className="automation-gallery-grid"
         >
           <div>
-            <p style={sectionTag}>Teams Showcase</p>
+            <p style={sectionTag}>Copilot Studio & AI Agents</p>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
+              <img
+                src="/copilot-studio-agent.png"
+                alt="Microsoft Copilot Studio agent logo"
+                style={{ width: 48, height: 48, objectFit: "contain" }}
+              />
+              <div>
+                <div style={{ color: "#F8FAFC", fontWeight: 800, fontSize: 15 }}>Microsoft Copilot Studio</div>
+                <div style={{ color: "#94A3B8", fontSize: 12 }}>Agent design, development & evaluation</div>
+              </div>
+            </div>
             <h2
               style={{
                 margin: "0 0 18px",
@@ -2287,8 +2366,95 @@ function AutomationAIPage() {
                 color: "white"
               }}
             >
-              Microsoft Teams Service Integration
+              Agents built for real work
             </h2>
+            <div className="premium-border-card" style={{ padding: 24, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: isMobile ? undefined : 520 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
+                {[
+                  { label: "Agent Strategy", icon: "strategy" },
+                  { label: "Agent Development", icon: "development" },
+                  { label: "Knowledge Grounding", icon: "knowledge" },
+                  { label: "Workflow Automation", icon: "workflow" },
+                  { label: "Actions & Integrations", icon: "integration" },
+                  { label: "Human Oversight", icon: "oversight" },
+                  { label: "Governance & Controls", icon: "governance" },
+                  { label: "Evaluation & Optimisation", icon: "evaluation" },
+                ].map((item, index) => (
+                  <div key={item.label} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", borderRadius: 12, background: "linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.01))", border: "1px solid rgba(255,255,255,0.06)", minHeight: 64 }}>
+                    <div style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 12, display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg, rgba(96,165,250,0.18), rgba(168,85,247,0.12))", border: "1px solid rgba(147,197,253,0.16)" }}>
+                      <AgentCapabilityIcon type={item.icon} index={index} />
+                    </div>
+                    <div style={{ color: "#E2E8F0", fontSize: 15, fontWeight: 700 }}>{item.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="premium-border-card"
+            style={{
+              height: "100%",
+              padding: "30px",
+              minHeight: isMobile ? undefined : 520,
+            }}
+          >
+            <p style={sectionTag}>Platform Capabilities</p>
+            <h3
+              style={{
+                margin: "0 0 18px",
+                fontSize: "32px",
+                letterSpacing: "-1px",
+                color: "white"
+              }}
+            >
+              Design, develop, evaluate and improve
+            </h3>
+            <ul style={listStyle}>
+              <li>Agent strategy begins with clear user needs, service outcomes, and a defined role for each Copilot Studio agent.</li>
+              <li>Agent development turns that strategy into focused Copilot Studio experiences with bounded instructions and approved actions.</li>
+              <li>Knowledge grounding connects agents to relevant, permission-aware organisational content and helps keep responses tied to trusted sources.</li>
+              <li>Workflow automation links conversations to practical tasks across Teams, Power Platform, and approved business systems.</li>
+              <li>Actions and integrations are designed with appropriate permissions, validation, and clear feedback to users.</li>
+              <li>Human oversight defines when an agent should pause, escalate, or hand work to a person.</li>
+              <li>Governance and controls address access, data handling, monitoring, usage, and change management.</li>
+              <li>Evaluation and optimisation review quality, safety, completion, latency, token usage, and cost per task over time.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginBottom: "100px",
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: "28px"
+          }}
+          className="automation-capability-grid"
+        >
+          <div>
+            <p style={sectionTag}>Connected Workflows</p>
+            <h2
+              style={{
+                margin: "0 0 18px",
+                fontSize: "46px",
+                letterSpacing: "-1.6px",
+                color: "white"
+              }}
+            >
+              Workflows across Teams and Copilot
+            </h2>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 18 }}>
+              <img
+                src="/workflow-agent.png"
+                alt="Microsoft workflow logo"
+                style={{ width: 48, height: 48, objectFit: "contain" }}
+              />
+              <div>
+                <div style={{ color: "#F8FAFC", fontWeight: 800, fontSize: 15 }}>Microsoft 365 workflows</div>
+                <div style={{ color: "#94A3B8", fontSize: 12 }}>Teams · Copilot Studio · Power Platform</div>
+              </div>
+            </div>
 
             <div className="premium-border-card" style={{ overflow: "hidden", padding: 0 }}>
               <img
@@ -2313,7 +2479,7 @@ function AutomationAIPage() {
               minHeight: isMobile ? undefined : 420,
             }}
           >
-            <p style={sectionTag}>What this demonstrates</p>
+            <p style={sectionTag}>Connected service workflows</p>
             <h3
               style={{
                 margin: "0 0 18px",
@@ -2341,125 +2507,8 @@ function AutomationAIPage() {
             </div>
 
             <p style={automationText}>
-              These solutions demonstrate how intelligent workflow automation can transform service delivery by bringing communications, approvals and operational processes into a seamless digital experience. By reducing manual intervention and streamlining user interactions, organisations can improve efficiency, accelerate response times, enhance user experience and deliver scalable services that support long-term growth and operational excellence.
+              Connect Teams, Copilot agents and Power Platform automation in one coherent service journey. Staff can start or approve work in Teams, use Copilot to find guidance or complete supported tasks, and pass structured actions into connected workflows, with clear handoffs, status visibility and human oversight.
             </p>
-          </div>
-        </div>
-
-        <div
-          style={{
-            marginBottom: "100px",
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: "28px",
-            alignItems: "stretch",
-          }}
-          className="automation-gallery-grid"
-        >
-          <div>
-            <p style={sectionTag}>AI Agents</p>
-            <h2
-              style={{
-                margin: "0 0 18px",
-                fontSize: "46px",
-                letterSpacing: "-1.6px",
-                color: "white"
-              }}
-            >
-              AI-Powered Knowledge and Service Platforms
-            </h2>
-            <div className="premium-border-card" style={{ padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'center', minHeight: isMobile ? undefined : 520 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 12 }}>
-                {[
-                  "Researcher",
-                  "Analyst",
-                  "Neurodiverse research",
-                  "Interview Questions",
-                  "Work Experience",
-                  "Surveys",
-                  "EDI WP Web Agent",
-                  "EDI & WP Team Chat",
-                ].map((label, i) => (
-                  <div key={label} style={{ display: "flex", gap: 12, alignItems: "center", padding: "12px 14px", borderRadius: 12, background: "linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.01))", border: "1px solid rgba(255,255,255,0.04)", minHeight: 64 }}>
-                    <div style={{ width: 44, height: 44, borderRadius: 10, display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(90deg,#60A5FA,#A78BFA)", color: "white", fontWeight: 800, fontSize: 13 }}>
-                      {label.split(" ")[0].slice(0,2).toUpperCase()}
-                    </div>
-                    <div style={{ color: "#E2E8F0", fontSize: 15, fontWeight: 700 }}>{label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div
-            className="premium-border-card"
-            style={{
-              height: "100%",
-              padding: "30px",
-              minHeight: isMobile ? undefined : 520,
-            }}
-          >
-            <p style={sectionTag}>Platform Capabilities</p>
-
-            <h3
-              style={{
-                margin: "0 0 18px",
-                fontSize: "32px",
-                letterSpacing: "-1px",
-                color: "white"
-              }}
-            >
-              Intelligent Knowledge and Service Delivery
-            </h3>
-
-            <ul style={listStyle}>
-              <li>Reducing manual queries and standardising responses, we improve efficiency, enhancing consistency and supporting better decision-making across workforce and service delivery.</li>
-              <li>Providing conversational access to organisational knowledge, policies, procedures and business information through a single digital interface.</li>
-              <li>Connecting users with relevant forms, systems, guidance and resources, reducing time spent navigating complex environments.</li>
-              <li>Improving consistency by delivering standardised information and reducing variation across support interactions.</li>
-              <li>Reducing demand on operational teams by handling high-volume, repeatable enquiries automatically.</li>
-              <li>Integrates with Microsoft 365, SharePoint, Teams and business systems to create a seamless digital experience.</li>
-              <li>Supporting scalable digital service delivery while enabling teams to focus on higher-value work and strategic priorities.</li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Training & Codesign Section */}
-        <div style={{ marginBottom: "80px" }}>
-          <div className="premium-border-card" style={{ padding: "36px", display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 520px", gap: "28px", alignItems: "center" }}>
-            <div>
-              <p style={sectionTag}>Capability Building</p>
-              <h2 style={{ margin: "0 0 18px", fontSize: "42px", color: "white" }}>Training, Workshops & Codesign</h2>
-
-              <p style={{ color: "#CBD5E1", fontSize: "16px", lineHeight: 1.8, marginBottom: "18px" }}>
-                We work with teams to build practical skills, confidence and ownership across automation and AI. Our delivery blends short, high-impact workshops with longer codesign sprints so that technical solutions are aligned to real operational needs and local capability is strengthened.
-              </p>
-
-              <ul style={{ color: "#CBD5E1", paddingLeft: "20px", lineHeight: 2, marginBottom: "18px" }}>
-                <li>Practical workshops that demystify AI and automation for non-technical teams.</li>
-                <li>Codesign sprints to map current processes, identify high-value automation opportunities and rapidly prototype solutions.</li>
-                <li>Hands-on training sessions covering Power Platform, conversational agents, and operational governance.</li>
-                <li>Train-the-trainer and governance clinics to embed sustainable ownership and safe, ethical use of AI.</li>
-                <li>Follow-up coaching and peer-learning to ensure capability is sustained after deployment.</li>
-              </ul>
-
-              <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
-                <a href="https://forms.office.com/r/qa1Z2eSKM1" target="_blank" rel="noopener noreferrer" style={{ ...primaryButton, textDecoration: "none" }}>Discuss a Workshop →</a>
-                <a href="/contact" style={{ ...secondaryButton, textDecoration: "none", display: "inline-flex", alignItems: "center" }}>Contact Us</a>
-              </div>
-            </div>
-
-            <div style={{ display: "flex", justifyContent: isMobile ? "center" : "flex-end" }}>
-                  <div className="premium-border-card" style={{ padding: 0, width: "100%", maxWidth: isMobile ? "100%" : 520, overflow: "hidden", marginTop: isMobile ? 18 : 0, borderRadius: 18, minHeight: isMobile ? undefined : 420 }}>
-                    {isMobile ? (
-                      <img src="/automation-training.jpg" alt="Team workshop and codesign" style={{ width: "100%", height: "auto", objectFit: "cover", objectPosition: "center", display: "block" }} loading="lazy" />
-                    ) : (
-                      <div style={{ width: "100%", height: 420, overflow: "hidden", display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <img src="/automation-training.jpg" alt="Team workshop and codesign" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "70% center" }} loading="lazy" />
-                      </div>
-                    )}
-                  </div>
-            </div>
           </div>
         </div>
 
@@ -2467,8 +2516,204 @@ function AutomationAIPage() {
           <div className="premium-border-card" style={{ padding: "50px 30px" }}>
             <h2 style={{ fontSize: "42px", marginBottom: "20px" }}>Ready to automate and transform your operations?</h2>
             <p style={{ color: "#CBD5E1", maxWidth: "600px", margin: "0 auto 30px auto", fontSize: "18px" }}>Let's build an intelligent digital solution tailored to your organisation.</p>
-            <a href="https://forms.office.com/r/qa1Z2eSKM1" target="_blank" rel="noopener noreferrer" style={{ ...primaryButton, textDecoration: "none" }}>Request a Quote for Automation →</a>
+            <a href="/request-quote?service=Process%20Automation" style={{ ...primaryButton, textDecoration: "none" }}>Talk through your workflow →</a>
           </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TrainingPathIcon({ type }) {
+  const gradientId = `training-path-${type}`;
+  const stroke = `url(#${gradientId})`;
+  const common = {
+    fill: "none",
+    stroke,
+    strokeWidth: 1.7,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+  };
+  const paths = {
+    basics: <><path d="M12 3 13.8 9.2 20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8L12 3Z" {...common} /><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" {...common} /></>,
+    solution: <><circle cx="6" cy="6" r="2" {...common} /><circle cx="18" cy="18" r="2" {...common} /><path d="M8 6h4a4 4 0 0 1 4 4v4a4 4 0 0 0 4 4M14 10h4m-2-2 2 2-2 2" {...common} /></>,
+    agents: <><rect x="4" y="6" width="16" height="13" rx="3" {...common} /><path d="M12 3v3m-4 6h.01M16 12h.01M9 16h6m-8 3v2m10-2v2" {...common} /><path d="M2 10v5m20-5v5" {...common} /></>,
+  };
+
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      {paths[type]}
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#60A5FA" />
+          <stop offset="100%" stopColor="#A855F7" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}
+
+function TrainingPage() {
+  const isMobile = useIsMobile();
+  const [expandedPath, setExpandedPath] = useState(null);
+  const containerStyle = {
+    width: "100%",
+    minHeight: "100vh",
+    padding: isMobile ? "118px 18px 64px" : "150px 56px 100px",
+    background: "#07111F",
+    color: "white",
+    boxSizing: "border-box",
+  };
+  const cardStyle = {
+    padding: isMobile ? "24px" : "30px",
+    borderRadius: 22,
+    background: "linear-gradient(145deg, rgba(15,23,42,0.96), rgba(11,20,34,0.92))",
+    border: "1px solid rgba(148,163,184,0.14)",
+    boxShadow: "0 20px 50px rgba(2,6,23,0.22)",
+  };
+  const learningPaths = [
+    {
+      icon: "basics",
+      level: "A friendly first step",
+      title: "AI basics, without the overwhelm",
+      description: "New to AI? Start with what it is, where it can support work and when a person should review its output. Explore simple prompts and everyday examples using accessible tools.",
+      outcomes: ["Understand AI in everyday language", "Try prompts you can use straight away", "Learn to check answers and use AI thoughtfully"],
+    },
+    {
+      icon: "solution",
+      level: "For teams with a real challenge",
+      title: "Turn an idea into a useful solution",
+      description: "Learn how to start with a real service need, then think through the people, information and steps involved. Build a clear picture of what an end-to-end AI solution could look like before jumping into tools.",
+      outcomes: ["Choose the right problem to solve", "Map processes, people, data and safeguards", "Plan how to test, improve and introduce a solution"],
+    },
+    {
+      icon: "agents",
+      level: "For teams exploring agents",
+      title: "Copilot Studio and agent workflows",
+      description: "Explore how an AI agent can use trusted information, connect with actions and support everyday team workflows, with clear opportunities for people to guide and review the work.",
+      outcomes: ["Understand the agent journey from idea to use", "Explore knowledge, workflows and integrations", "Plan for testing, oversight and improvement"],
+    },
+  ];
+
+  return (
+    <section style={containerStyle}>
+      <div style={{ maxWidth: 1240, margin: "0 auto" }}>
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1.1fr 0.9fr", gap: isMobile ? 32 : 64, alignItems: "center", marginBottom: 92 }}>
+          <div>
+            <p style={{ ...sectionTag, textTransform: "uppercase", letterSpacing: "1.5px" }}>AI learning & team development</p>
+            <h1 style={{ fontSize: isMobile ? 46 : 72, lineHeight: 1.02, letterSpacing: "-3px", margin: "0 0 24px", maxWidth: 760 }}>
+              Build AI confidence, step by step.
+            </h1>
+            <p style={{ color: "#CBD5E1", fontSize: isMobile ? 18 : 19, lineHeight: 1.6, maxWidth: 700, margin: "0 0 22px" }}>
+              Our trainers began exploring AI with freely available tools, growing through curiosity and practice. Today, they design AI workflows and end-to-end systems. Supportive, hands-on training helps learners build confidence and apply new skills at their own pace.
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <a href="/request-quote?service=AI%20Training" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                Have a friendly chat →
+              </a>
+              <a href="#training-pathways" style={{ ...secondaryButton, textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                Explore learning paths
+              </a>
+            </div>
+          </div>
+          <div style={{ position: "relative", minHeight: isMobile ? 260 : 430 }}>
+            <div style={{ position: "absolute", inset: isMobile ? "0 0 12px 12px" : "0 0 22px 22px", borderRadius: 28, background: "linear-gradient(145deg, rgba(96,165,250,0.28), rgba(168,85,247,0.14))" }} />
+            <img
+              src="/automation-training.jpg"
+              alt="People learning together in an interactive workshop"
+              className="training-gradient-border"
+              style={{ position: "relative", width: "100%", height: isMobile ? 280 : 430, objectFit: "cover", borderRadius: 28, display: "block", border: "1px solid rgba(191,219,254,0.2)", boxShadow: "0 30px 70px rgba(0,0,0,0.3)" }}
+              loading="lazy"
+            />
+            <div style={{ position: "absolute", left: isMobile ? 12 : -24, bottom: isMobile ? -16 : 28, maxWidth: 310, padding: "18px 20px", borderRadius: 18, background: "rgba(10,20,36,0.94)", border: "1px solid rgba(147,197,253,0.2)", boxShadow: "0 18px 44px rgba(2,6,23,0.38)" }}>
+              <div style={{ color: "#93C5FD", fontSize: 12, fontWeight: 800, letterSpacing: "1px", textTransform: "uppercase", marginBottom: 6 }}>You can start here</div>
+              <div style={{ color: "#F8FAFC", fontSize: 15, lineHeight: 1.6 }}>Start with the tools you have. Build your skills as your curiosity grows.</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="training-pathways" style={{ marginBottom: 96, scrollMarginTop: 120 }}>
+          <p style={{ ...sectionTag, textTransform: "uppercase" }}>Choose your starting point</p>
+          <h2 style={{ fontSize: isMobile ? 34 : 48, letterSpacing: "-1.8px", lineHeight: 1.1, margin: "0 0 34px", maxWidth: 740 }}>
+            Find the right first step for you.
+          </h2>
+          <div style={{ display: "grid", gap: 12, maxWidth: 920 }}>
+            {learningPaths.map((path) => {
+              const isExpanded = expandedPath === path.icon;
+              const panelId = `training-path-panel-${path.icon}`;
+              return (
+                <article key={path.icon} className="training-gradient-border" style={{ ...cardStyle, padding: isMobile ? 18 : 22 }}>
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    aria-controls={panelId}
+                    onClick={() => setExpandedPath(isExpanded ? null : path.icon)}
+                    style={{ display: "flex", width: "100%", alignItems: "center", gap: 14, padding: 0, border: 0, background: "transparent", color: "inherit", textAlign: "left", cursor: "pointer" }}
+                  >
+                    <span style={{ width: 46, height: 46, flex: "0 0 auto", display: "inline-flex", alignItems: "center", justifyContent: "center", borderRadius: 13, background: "linear-gradient(135deg, rgba(96,165,250,0.18), rgba(168,85,247,0.12))", border: "1px solid rgba(147,197,253,0.18)" }}>
+                      <TrainingPathIcon type={path.icon} />
+                    </span>
+                    <span style={{ flex: 1 }}>
+                      <span style={{ display: "block", color: "#93C5FD", fontSize: 12, fontWeight: 700, letterSpacing: "0.5px", marginBottom: 4 }}>{path.level}</span>
+                      <span style={{ display: "block", color: "#F8FAFC", fontSize: isMobile ? 19 : 22, fontWeight: 750, lineHeight: 1.25 }}>{path.title}</span>
+                    </span>
+                    <span aria-hidden="true" style={{ color: "#93C5FD", fontSize: 24, lineHeight: 1, transform: isExpanded ? "rotate(45deg)" : "none", transition: "transform 160ms ease" }}>+</span>
+                  </button>
+                  {isExpanded && (
+                    <div id={panelId} style={{ margin: "20px 0 0 60px", animation: "fadeCard 180ms ease" }}>
+                      <p style={{ color: "#CBD5E1", lineHeight: 1.75, fontSize: 15, margin: "0 0 14px" }}>{path.description}</p>
+                      <ul style={{ color: "#CBD5E1", paddingLeft: 19, lineHeight: 1.8, fontSize: 14, margin: 0 }}>
+                        {path.outcomes.map((outcome) => <li key={outcome} style={{ paddingLeft: 3, marginBottom: 7 }}>{outcome}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "0.9fr 1.1fr", gap: 20, alignItems: "stretch", marginBottom: 88 }}>
+          <div className="training-gradient-border" style={{ ...cardStyle, background: "linear-gradient(145deg, rgba(30,58,138,0.28), rgba(15,23,42,0.96))" }}>
+            <p style={{ ...sectionTag, textTransform: "uppercase" }}>Why learn with me</p>
+            <h2 style={{ color: "#F8FAFC", fontSize: isMobile ? 30 : 38, letterSpacing: "-1.4px", lineHeight: 1.14, margin: "0 0 18px" }}>
+              Clear, engaging and grounded in real work.
+            </h2>
+            <p style={{ color: "#CBD5E1", fontSize: 16, lineHeight: 1.85, margin: 0 }}>
+              ImpactQi’s trainer is a trained public speaker with years of experience in public-sector data analysis and AI. He explains complex ideas clearly, connects them to real service challenges and welcomes questions at every stage. Learners can expect useful examples, practical exercises and clear, accessible language.
+            </p>
+          </div>
+          <div className="training-gradient-border" style={{ ...cardStyle }}>
+            <p style={{ ...sectionTag, textTransform: "uppercase" }}>Training with purpose</p>
+            <div style={{ display: "grid", gap: 18 }}>
+              {[
+                ["Build confidence as you go", "Start with the basics, explore at a comfortable pace and ask questions as you learn. Everyone can build confidence through practice."],
+                ["Make it useful for your work", "Examples and activities can be shaped around your team, service context, current tools and priorities."],
+                ["Learn to use AI thoughtfully", "Explore where AI can help, how to review its answers and how privacy and human judgement support responsible use."],
+              ].map(([title, text]) => (
+                <div key={title} style={{ display: "grid", gridTemplateColumns: "12px 1fr", gap: 14, alignItems: "start" }}>
+                  <span style={{ width: 9, height: 9, borderRadius: "50%", background: "linear-gradient(135deg,#60A5FA,#A855F7)", marginTop: 7 }} />
+                  <div>
+                    <h3 style={{ color: "#F8FAFC", fontSize: 17, margin: "0 0 5px" }}>{title}</h3>
+                    <p style={{ color: "#94A3B8", fontSize: 14, lineHeight: 1.7, margin: 0 }}>{text}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="training-gradient-border" style={{ padding: isMobile ? "30px 22px" : "48px 56px", borderRadius: 28, border: "1px solid rgba(96,165,250,0.22)", background: "radial-gradient(ellipse at top right, rgba(37,99,235,0.18), transparent 50%), linear-gradient(135deg, #0F1B2D, #0A1422)", display: "flex", flexDirection: isMobile ? "column" : "row", alignItems: isMobile ? "flex-start" : "center", justifyContent: "space-between", gap: 24 }}>
+          <div>
+            <p style={{ ...sectionTag, textTransform: "uppercase", marginBottom: 10 }}>For teams and groups</p>
+            <h2 style={{ color: "#F8FAFC", fontSize: isMobile ? 29 : 38, letterSpacing: "-1.3px", lineHeight: 1.15, margin: "0 0 12px" }}>Learn together. Make it relevant to your work.</h2>
+            <p style={{ color: "#CBD5E1", fontSize: 16, lineHeight: 1.75, maxWidth: 700, margin: 0 }}>
+              Sessions can be shaped for your audience, from introductory briefings to hands-on team workshops. Discounted rates are available for group bookings. Share your group size, goals and preferred format to discuss suitable options.
+            </p>
+          </div>
+          <a href="/request-quote?service=AI%20Training" style={{ ...primaryButton, flexShrink: 0, textDecoration: "none", display: "inline-flex", justifyContent: "center" }}>
+            Talk through your options →
+          </a>
         </div>
       </div>
     </section>
@@ -2478,6 +2723,19 @@ function AutomationAIPage() {
 /* ---------------- RESEARCH PAGE (with all publications restored) ---------------- */
 
 function ResearchPage() {
+  const [subscriptionStatus, setSubscriptionStatus] = useState(null);
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session?.user) return;
+      const { data: profile } = await supabase
+        .from("member_profiles")
+        .select("subscription_status")
+        .eq("id", data.session.user.id)
+        .maybeSingle();
+      setSubscriptionStatus(profile?.subscription_status || "inactive");
+    });
+  }, []);
   const publications = useMemo(
     () => [
       {
@@ -2695,6 +2953,22 @@ function ResearchPage() {
 
   const [activeIndex, setActiveIndex] = useState(0);
   const activePublication = publications[activeIndex];
+
+  const researchSlugForTitle = (title) => {
+    if (/leveraging performative|sustainability in education/i.test(title)) return "sustainability-in-education";
+    if (/corporate social responsibility/i.test(title)) return "corporate-social-responsibility-in-health-sector";
+    if (/human factors can enhance/i.test(title)) return "human-factors-edi";
+    if (/responding to a crisis|the ergonomist/i.test(title)) return "the-ergonomist";
+    return `publication-${publications.findIndex((publication) => publication.title === title) + 1}`;
+  };
+
+  const guardResearchAccess = (event, title) => {
+    if (isFreeResearchTitle(title) || subscriptionStatus === "active") return true;
+    event.preventDefault();
+    const slug = researchSlugForTitle(title);
+    window.location.assign(memberSignUpUrl(`/research/${slug}`));
+    return false;
+  };
 
   const nextPublication = () => {
     setActiveIndex((prev) => (prev + 1) % publications.length);
@@ -2920,9 +3194,10 @@ function ResearchPage() {
                     }}
                   >
                     <a
-                      href={activePublication.purchaseLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? activePublication.purchaseLink : `/research/${researchSlugForTitle(activePublication.title)}`}
+                      target={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? "_blank" : undefined}
+                      rel={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? "noopener noreferrer" : undefined}
+                      onClick={(event) => guardResearchAccess(event, activePublication.title)}
                       style={{
                         ...primaryButton,
                         textDecoration: "none",
@@ -2934,9 +3209,10 @@ function ResearchPage() {
                     </a>
 
                     <a
-                      href={activePublication.summaryLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      href={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? activePublication.summaryLink : `/research/${researchSlugForTitle(activePublication.title)}`}
+                      target={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? "_blank" : undefined}
+                      rel={isFreeResearchTitle(activePublication.title) || subscriptionStatus === "active" ? "noopener noreferrer" : undefined}
+                      onClick={(event) => guardResearchAccess(event, activePublication.title)}
                       style={{
                         ...secondaryButton,
                         textDecoration: "none",
@@ -3121,7 +3397,10 @@ function ResearchPage() {
           {publications.map((item, index) => (
             <div
               key={item.id}
-              onClick={() => setActiveIndex(index)}
+              onClick={(event) => {
+                if (!guardResearchAccess(event, item.title)) return;
+                setActiveIndex(index);
+              }}
               className="premium-border-card"
               style={{
                 cursor: "pointer",
@@ -3129,6 +3408,9 @@ function ResearchPage() {
                 transition: "transform 0.3s, box-shadow 0.3s",
               }}
             >
+              {!isFreeResearchTitle(item.title) && (
+                <span style={{ position: "absolute", top: 18, left: 18, zIndex: 3, padding: "6px 10px", borderRadius: 999, border: "1px solid rgba(147,197,253,.22)", background: "rgba(7,17,31,.82)", color: "#BFDBFE", fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "1px" }}>Member</span>
+              )}
               <div
                 style={{
                   aspectRatio: "3 / 4",
@@ -3196,7 +3478,12 @@ function ResearchPage() {
           <div className="premium-border-card" style={{ padding: "50px 30px" }}>
             <h2 style={{ fontSize: "42px", marginBottom: "20px" }}>Looking for evidence‑based insights?</h2>
             <p style={{ color: "#CBD5E1", maxWidth: "600px", margin: "0 auto 30px auto", fontSize: "18px" }}>Let's discuss how research and evaluation can support your strategic goals.</p>
-            <a href="https://forms.office.com/r/qa1Z2eSKM1" target="_blank" rel="noopener noreferrer" style={{ ...primaryButton, textDecoration: "none" }}>Request a Quote for Research →</a>
+            <a
+              href="/request-quote?service=Research%20%26%20Evaluation"
+              style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 200, minHeight: 48, padding: "12px 24px", boxSizing: "border-box", borderRadius: 40, background: "linear-gradient(135deg, #60A5FA 0%, #A855F7 100%)", color: "white", fontWeight: 600, fontSize: 14, textDecoration: "none" }}
+            >
+              Discuss research →
+            </a>
           </div>
         </div>
       </div>
@@ -3312,9 +3599,9 @@ useEffect(() => {
   const [searchResults, setSearchResults] = useState([]);
   const [showResults, setShowResults] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [memberEmail, setMemberEmail] = useState("");
-  const [memberStatus, setMemberStatus] = useState("idle");
-  const [memberMessage, setMemberMessage] = useState("");
+  const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [newsletterStatus, setNewsletterStatus] = useState("idle");
+  const [newsletterMessage, setNewsletterMessage] = useState("");
   const searchContainerRef = useRef(null);
 
   const stats = useMemo(
@@ -3545,6 +3832,13 @@ useEffect(() => {
     });
 
     // 4. Automation & AI page
+    results.push({
+      type: "Training & Workshops",
+      title: "AI Learning and Team Training",
+      description: "Build skills through beginner AI sessions, end-to-end AI solutions, specialist agent workflow training, and discounted group workshops.",
+      page: "training",
+    });
+
     const automationItems = [
       {
         title: "End-to-End Workforce Automation",
@@ -3552,16 +3846,20 @@ useEffect(() => {
           "Power Automate, SharePoint and Power BI integrated ecosystem.",
       },
       {
-        title: "AI Digital Assistant",
-        description: "Conversational AI to enhance user support.",
+        title: "Agent Strategy and Development",
+        description: "Copilot Studio strategy, custom agent development and knowledge grounding.",
       },
       {
-        title: "Microsoft Teams Service Integration",
-        description: "Adaptive Cards for integrated service delivery.",
+        title: "Workflows across Teams and Copilot",
+        description: "Workflow automation, custom actions and integrations across Teams and Copilot.",
       },
       {
-        title: "AI-Powered Knowledge Platforms",
-        description: "Conversational access to organisational knowledge.",
+        title: "Agent Governance and Evaluation",
+        description: "Human oversight, governance controls, agent evaluation and optimisation.",
+      },
+      {
+        title: "Token and Usage Management",
+        description: "Evaluate token use, latency, quality, and cost per task.",
       },
     ];
     automationItems.forEach((item) => {
@@ -3632,40 +3930,24 @@ useEffect(() => {
     }
   };
 
-  const handleMembershipSubmit = async (e) => {
+  const handleNewsletterSubmit = async (e) => {
     e.preventDefault();
 
-    const email = memberEmail.trim();
+    const email = newsletterEmail.trim();
     if (!email) {
-      setMemberStatus("error");
-      setMemberMessage("Please enter an email address.");
+      setNewsletterStatus("error");
+      setNewsletterMessage("Please enter an email address.");
       return;
     }
 
-    const apiKey = import.meta.env.VITE_MAILERLITE_API_KEY;
-    const groupId = import.meta.env.VITE_MAILERLITE_GROUP_ID;
-
-    if (!apiKey || !groupId) {
-      setMemberStatus("error");
-      setMemberMessage("MailerLite is not configured yet. Add your API key and group ID to continue.");
-      return;
-    }
-
-    setMemberStatus("loading");
-    setMemberMessage("");
+    setNewsletterStatus("loading");
+    setNewsletterMessage("");
 
     try {
-      const response = await fetch("https://connect.mailerlite.com/api/subscribers", {
+      const response = await fetch("/api/newsletter", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          email,
-          groups: [groupId],
-          status: "active",
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -3674,12 +3956,12 @@ useEffect(() => {
         throw new Error(data.message || "Unable to subscribe right now. Please try again.");
       }
 
-      setMemberStatus("success");
-      setMemberMessage("Thanks! You’re on the list and your welcome email can now be sent through MailerLite.");
-      setMemberEmail("");
+      setNewsletterStatus("success");
+      setNewsletterMessage("Thanks! You’re subscribed to the ImpactQi newsletter.");
+      setNewsletterEmail("");
     } catch (error) {
-      setMemberStatus("error");
-      setMemberMessage(error.message || "Something went wrong. Please try again.");
+      setNewsletterStatus("error");
+      setNewsletterMessage(error.message || "Something went wrong. Please try again.");
     }
   };
 
@@ -3897,7 +4179,7 @@ useEffect(() => {
                     background: "linear-gradient(135deg,#2563EB,#60A5FA)",
                     color: "white",
                     fontWeight: "600",
-                    fontSize: "16px",
+                    fontSize: "14px",
                     whiteSpace: "nowrap",
                     boxShadow: "0 15px 30px rgba(37,99,235,0.3)",
                   }}
@@ -4009,23 +4291,19 @@ useEffect(() => {
       </section>
 
       <section
+        className="ai-readiness-section"
         style={{
           width: "100%",
           padding: device === "mobile" ? "40px 20px 60px" : "60px 80px 80px",
           boxSizing: "border-box",
         }}
       >
-        <AIReadinessAssessment onConsult={() => onNavigate("services")} />
-      </section>
-
-      <section
-        style={{
-          width: "100%",
-          padding: device === "mobile" ? "40px 20px 60px" : "60px 80px 80px",
-          boxSizing: "border-box",
-        }}
-      >
-        <ROICalculator onAutomation={() => onNavigate("services")} />
+        <AIReadinessAssessment
+          onConsult={(service) => {
+            window.history.pushState({}, "", `/request-quote?service=${encodeURIComponent(service)}`);
+            onNavigate("quote-request");
+          }}
+        />
       </section>
 
       <section
@@ -4071,7 +4349,7 @@ useEffect(() => {
               maxWidth: "900px",
             }}
           >
-            <p style={sectionTag}>MEMBERSHIP ACCESS</p>
+            <p style={sectionTag}>NEWSLETTER</p>
 
             <h1
               style={{
@@ -4081,7 +4359,7 @@ useEffect(() => {
                 marginBottom: "30px",
               }}
             >
-              Join the Intelligent Impact Network
+              Join Our Newsletter
             </h1>
 
             <p
@@ -4093,11 +4371,11 @@ useEffect(() => {
                 maxWidth: "760px",
               }}
             >
-              Gain access to strategic insight, practical AI guidance, research-led perspectives, and curated opportunities to collaborate across health, education, and digital innovation.
+              Receive strategic insight, practical AI guidance, research-led perspectives, and curated opportunities across health, education, and digital innovation.
             </p>
 
             <form
-              onSubmit={handleMembershipSubmit}
+              onSubmit={handleNewsletterSubmit}
               style={{
                 display: "flex",
                 gap: "20px",
@@ -4106,8 +4384,8 @@ useEffect(() => {
             >
               <input
                 type="email"
-                value={memberEmail}
-                onChange={(e) => setMemberEmail(e.target.value)}
+                value={newsletterEmail}
+                onChange={(e) => setNewsletterEmail(e.target.value)}
                 placeholder="Enter your email"
                 style={{
                   flex: 1,
@@ -4122,21 +4400,33 @@ useEffect(() => {
                 }}
               />
 
-              <button type="submit" style={{ ...primaryButton, border: "none" }} disabled={memberStatus === "loading"}>
-                {memberStatus === "loading" ? "Joining..." : "Become A Member"}
+              <button type="submit" style={{ ...primaryButton, border: "none" }} disabled={newsletterStatus === "loading"}>
+                {newsletterStatus === "loading" ? "Subscribing..." : "Subscribe to the Newsletter"}
               </button>
             </form>
-            {memberMessage ? (
+            {newsletterMessage ? (
               <p
                 style={{
                   marginTop: "14px",
-                  color: memberStatus === "success" ? "#86EFAC" : "#FCA5A5",
+                  color: newsletterStatus === "success" ? "#86EFAC" : "#FCA5A5",
                   fontSize: "15px",
                 }}
               >
-                {memberMessage}
+                {newsletterMessage}
               </p>
             ) : null}
+            <button
+              type="button"
+              onClick={() => onNavigate("members")}
+              style={{
+                ...secondaryButton,
+                marginTop: "20px",
+                padding: "12px 20px",
+                fontSize: "14px",
+              }}
+            >
+              Member access? Sign in →
+            </button>
           </div>
         </div>
       </section>
@@ -4276,10 +4566,11 @@ useEffect(() => {
 function ServicesPage() {
   const services = [
     {
-      title: "AI Automation & Digital Transformation",
+      title: "AI & Digital Solutions",
+      actionLabel: "Explore AI solutions →",
       description: "Design intelligent, scalable systems that reduce friction and unlock operational efficiency.",
       detailedDescription: "We create tailored AI and automation solutions that simplify complex workflows, connect critical systems, and surface real-time insight. By combining Power Automate, SharePoint, Power BI, and intelligent agents, we help organisations modernise delivery with measurable impact.",
-      quoteLink: "https://forms.office.com/r/qa1Z2eSKM1",
+      quoteLink: "/request-quote?service=Process%20Automation",
       benefits: [
         "4,160+ annual work hours saved",
         "£91,500+ cost savings achieved",
@@ -4306,10 +4597,11 @@ function ServicesPage() {
       ),
     },
     {
-      title: "Film & Documentary Production",
+      title: "Film Production",
+      actionLabel: "Discuss a film project →",
       description: "Create compelling visual stories that inform, persuade, and inspire action.",
       detailedDescription: "We develop documentary films, interviews, and campaign content that bring public health, community insight, and social impact to life. Our work is rooted in clarity, credibility, and audience connection, helping organisations communicate with depth and conviction.",
-      quoteLink: "https://forms.office.com/r/qa1Z2eSKM1",
+      quoteLink: "/request-quote?service=Other",
       benefits: [
         "Community-centred documentaries and interviews",
         "Multi-camera, 6K raw workflow",
@@ -4332,9 +4624,10 @@ function ServicesPage() {
     },
     {
       title: "Research & Insights",
+      actionLabel: "Discuss research →",
       description: "Deliver evidence-led strategies with clarity, rigor, and lasting relevance.",
       detailedDescription: "We deliver high-quality research, evaluation, impact measurement, and strategic reporting for public, private, and third-sector organisations. From programme evaluations and stakeholder research to evidence reviews and policy analysis, we help clients turn insight into confident action.",
-      quoteLink: "https://forms.office.com/r/qa1Z2eSKM1",
+      quoteLink: "/request-quote?service=Research%20%26%20Evaluation",
       benefits: [
         "Independent evaluations",
         "Impact & outcomes reporting",
@@ -4356,10 +4649,11 @@ function ServicesPage() {
       ),
     },
     {
-      title: "Training & Capability Building",
+      title: "Training & Workshops",
+      actionLabel: "Explore AI training →",
       description: "Build confident teams with practical knowledge and future-ready capability.",
       detailedDescription: "We design bespoke programmes in AI literacy, equality and inclusion, digital skills, and organisational development. Our interactive workshops equip teams with practical tools, strategic thinking, and the confidence to lead meaningful change.",
-      quoteLink: "https://forms.office.com/r/qa1Z2eSKM1",
+      quoteLink: "/request-quote?service=AI%20Training",
       benefits: [
         "AI & digital transformation training",
         "EDI & cultural competency development",
@@ -4435,6 +4729,12 @@ function ServicesPage() {
     transition: "opacity 0.2s, transform 0.2s",
     opacity: 0.9,
   };
+  const serviceDisplayOrder = [
+    services[0],
+    services[3],
+    services[1],
+    services[2],
+  ];
 
   return (
     <section
@@ -4482,7 +4782,7 @@ function ServicesPage() {
             margin: "0 0 60px",
           }}
         >
-          We help organisations move from ambition to implementation through AI, film, and research.
+          When processes feel fragmented, evidence is difficult to act on, or teams are unsure where AI fits, progress can stall. ImpactQi brings together digital delivery, research and storytelling to help organisations clarify the challenge, shape a practical response and build solutions that strengthen services, support confident decisions and create lasting value.
         </p>
 
         <div
@@ -4493,14 +4793,14 @@ function ServicesPage() {
             justifyContent: "center",
           }}
         >
-          {services.map((service, idx) => (
+          {serviceDisplayOrder.map((service, idx) => (
             <div
               key={idx}
               className="premium-border-card"
               style={{
                 flex: "1 1 280px",
                 minWidth: "250px",
-                padding: "32px",
+                padding: "28px",
                 display: "flex",
                 flexDirection: "column",
               }}
@@ -4508,7 +4808,11 @@ function ServicesPage() {
               <div style={{ marginBottom: "24px" }}>{service.icon}</div>
               <h2
                 style={{
-                  fontSize: "32px",
+                  fontSize: "clamp(21px, 1.8vw, 26px)",
+                  lineHeight: "1.2",
+                  overflowWrap: "anywhere",
+                  textWrap: "balance",
+                  maxWidth: "100%",
                   marginBottom: "16px",
                   color: "white",
                   letterSpacing: "-1px",
@@ -4563,16 +4867,20 @@ function ServicesPage() {
               </div>
               <a
                 href={service.quoteLink}
-                target="_blank"
-                rel="noopener noreferrer"
                 style={{
                   ...primaryButtonLocal,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  width: "100%",
+                  minHeight: "48px",
+                  boxSizing: "border-box",
                   textAlign: "center",
                   textDecoration: "none",
                   marginTop: "auto",
                 }}
               >
-                Get a Quote →
+                {service.actionLabel}
               </a>
             </div>
           ))}
@@ -4588,23 +4896,23 @@ function GovernancePage() {
   const isMobile = useIsMobile();
   const amenities = [
     {
-      title: "AI Governance Frameworks",
-      text: "Define policy, risk controls and decision rights so AI systems are managed consistently across people, data and technology.",
+      title: "Agent Strategy & Risk",
+      text: "Define each Copilot Studio agent's purpose, users, permitted tasks, risk level, and the outcomes it is expected to support.",
       type: "framework",
     },
     {
-      title: "Audit & Evaluation",
-      text: "Assess system performance, fairness, security and compliance with evidence-led reviews, gap analysis and continuous improvement.",
+      title: "Knowledge & Access",
+      text: "Review knowledge sources, permissions, connectors, and actions so agents use approved information and operate within clear boundaries.",
       type: "audit",
     },
     {
-      title: "Quality Assurance",
-      text: "Embed checks for data quality, model outputs, user experience and operational reliability to protect trust and service outcomes.",
+      title: "Evaluation & Monitoring",
+      text: "Test groundedness, accuracy, safety, and task completion; monitor usage, latency, and cost as agents and content change.",
       type: "quality",
     },
     {
-      title: "Change Enablement",
-      text: "Support teams with governance training, stakeholder engagement and practical routines that make assurance repeatable and sustainable.",
+      title: "Human Oversight",
+      text: "Set clear escalation, review, incident, and approval routes so people stay accountable for consequential decisions and actions.",
       type: "change",
     },
   ];
@@ -4743,11 +5051,10 @@ function GovernancePage() {
         <p style={{ ...sectionTag, marginBottom: "18px" }}>Governance & Quality</p>
         <div>
           <h1 style={{ fontSize: isMobile ? "42px" : "64px", lineHeight: 1.05, margin: 0, maxWidth: "760px" }}>
-            Trusted AI governance, audit and evaluation
+            Governance and assurance for Copilot Studio agents
           </h1>
           <p style={{ color: "#CBD5E1", fontSize: "18px", lineHeight: 1.9, maxWidth: "700px", margin: "24px 0 32px" }}>
-            We help organisations build robust oversight for automation and AI by aligning governance policy, quality assurance, and evaluation with operational delivery.
-            Our approach ensures systems are safe, ethical, transparent and consistently delivering the right outcomes.
+            We help organisations govern Copilot Studio and custom agents throughout their lifecycle, from strategy and development through release, evaluation and ongoing optimisation. A clear, proportionate approach to knowledge, actions, permissions, human oversight and usage helps agents remain useful, measurable and accountable in real workflows.
           </p>
 
           <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: "18px", marginBottom: "36px" }}>
@@ -4787,7 +5094,7 @@ function GovernancePage() {
   }}
 >
             <div className="premium-border-card" style={{ padding: "20px", height: "100%", borderRadius: "28px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "flex-start" }}>
-              <h3 style={{ fontSize: "24px", margin: 0, color: "#F8FAFC" }}>Services included</h3>
+              <h3 style={{ fontSize: "24px", margin: 0, color: "#F8FAFC" }}>Agent governance services</h3>
               <div style={{ marginTop: "18px", color: "#CBD5E1", lineHeight: 1.85 }}>
                 <div style={{ marginBottom: "12px", display: "flex", justifyContent: "center" }}>
                   <div style={{ borderRadius: "14px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)", background: "rgba(2,6,23,0.6)", padding: "6px", width: "100%", height: isMobile ? "180px" : "220px" }}>
@@ -4803,36 +5110,36 @@ function GovernancePage() {
 
                 <p style={{ margin: 0 }}>We deliver streamlined, practical governance and assurance support for:</p>
                 <ul style={{ paddingLeft: "20px", marginTop: "14px" }}>
-                  <li>AI policy and maturity assessment</li>
-                  <li>Governance operating models</li>
-                  <li>Audit-ready evaluation reports</li>
-                  <li>Quality assurance playbooks</li>
+                  <li>Copilot Studio and agent strategy, roles, and risk assessment</li>
+                  <li>Agent instructions, knowledge sources, permissions, and action review</li>
+                  <li>Test scenarios for groundedness, accuracy, safety, and task completion</li>
+                  <li>Usage, token, latency, and cost monitoring with clear controls</li>
+                  <li>Human oversight, escalation, audit trails, and change approvals</li>
                 </ul>
               </div>
             </div>
 
             <div className="premium-border-card" style={{ padding: "20px", height: "100%", borderRadius: "28px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.08)", display: "flex", flexDirection: "column", justifyContent: "flex-start" }}>
               <div>
-                <p style={{ color: "#60A5FA", fontWeight: 700, letterSpacing: "1px", marginBottom: "14px" }}>Our practical assurance approach</p>
+                <p style={{ color: "#60A5FA", fontWeight: 700, letterSpacing: "1px", marginBottom: "14px" }}>Governance across the agent lifecycle</p>
                 <ul style={{ color: "#CBD5E1", paddingLeft: "20px", lineHeight: 1.9, margin: 0 }}>
-                  <li>Governance design and maturity assessment</li>
-                  <li>Audit planning, execution and reporting</li>
-                  <li>Quality checks for data, models and UX</li>
-                  <li>Training and governance handover for operations teams</li>
-                  <li>Testing and validation of AI systems</li>
-                  <li>Playground preparation and sandbox/pilot setup</li>
-                  <li>Evaluation &amp; Theory of Change modelling</li>
+                  <li>Set agent purpose, intended users, boundaries, and acceptable use before development.</li>
+                  <li>Review knowledge sources, permissions, data flows, connectors, and actions.</li>
+                  <li>Test representative prompts, expected answers, refusals, and human handoffs before release.</li>
+                  <li>Evaluate groundedness, accuracy, safety, accessibility, and successful task completion.</li>
+                  <li>Monitor token and usage patterns, latency, and cost, then optimise where appropriate.</li>
+                  <li>Maintain change records, version reviews, incident routes, and ongoing assurance.</li>
                 </ul>
               </div>
 
               <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
                 <div style={{ padding: "20px", borderRadius: "18px", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "8px" }}>Built for public services</strong>
-                  <span style={{ color: "#CBD5E1" }}>Our governance work is designed for health, education and public-sector delivery teams.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "8px" }}>Grounded in trusted knowledge</strong>
+                  <span style={{ color: "#CBD5E1" }}>Review content ownership, access permissions, source quality, and how Copilot Studio agents use organisational knowledge.</span>
                 </div>
                 <div style={{ padding: "20px", borderRadius: "18px", background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "8px" }}>Audit-ready outcomes</strong>
-                  <span style={{ color: "#CBD5E1" }}>We support evidence-based audit trails and evaluation reporting for safer decision-making.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "8px" }}>Measured and accountable</strong>
+                  <span style={{ color: "#CBD5E1" }}>Keep evidence of testing, approvals, changes, incidents, and usage so teams can understand and improve agent behaviour.</span>
                 </div>
               </div>
             </div>
@@ -4844,33 +5151,33 @@ function GovernancePage() {
                 </div>
               </div>
 
-              <p style={{ color: "#60A5FA", fontWeight: 700, letterSpacing: "1px", margin: "0 0 12px 0" }}>Why choose governance-first AI?</p>
+              <p style={{ color: "#60A5FA", fontWeight: 700, letterSpacing: "1px", margin: "0 0 12px 0" }}>Assurance for agents in real workflows</p>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: "12px" }}>
                 <div style={{ padding: "18px", borderRadius: "14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Reduce legal, regulatory and reputational risk</strong>
-                  <span style={{ color: "#CBD5E1" }}>Reduce legal, regulatory and reputational risk from AI decisions by establishing policy, roles, and clear audit trails that align with sector regulations and public expectations.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Control what agents can access and do</strong>
+                  <span style={{ color: "#CBD5E1" }}>Define access, approved knowledge, connectors, and action permissions. Design boundaries and escalation around the risk and context of each agent.</span>
                 </div>
 
                 <div style={{ padding: "18px", borderRadius: "14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Explainable outcomes</strong>
-                  <span style={{ color: "#CBD5E1" }}>Ensure explainable outcomes for users, stakeholders and auditors through transparent documentation, decision logging and accessible explanations of model behaviour.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Evaluate groundedness and task quality</strong>
+                  <span style={{ color: "#CBD5E1" }}>Use representative tests to assess whether Copilot Studio agents use trusted sources, respond appropriately, complete intended tasks, and hand off when needed.</span>
                 </div>
 
                 <div style={{ padding: "18px", borderRadius: "14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Consistent performance</strong>
-                  <span style={{ color: "#CBD5E1" }}>Keep performance consistent as systems learn and change by embedding monitoring, drift detection and scheduled reviews into operational routines.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Manage usage and optimise responsibly</strong>
+                  <span style={{ color: "#CBD5E1" }}>Review usage and token consumption, latency, and cost per task, then tune instructions, workflows, and controls to reduce waste without compromising quality.</span>
                 </div>
 
                 <div style={{ padding: "18px", borderRadius: "14px", background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}>
-                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Higher quality handoffs</strong>
-                  <span style={{ color: "#CBD5E1" }}>Maintain higher quality in data, models and service handoffs with controlled releases, integration tests and clear handover documentation to reduce operational risk.</span>
+                  <strong style={{ display: "block", color: "#F8FAFC", marginBottom: "6px" }}>Keep people accountable</strong>
+                  <span style={{ color: "#CBD5E1" }}>Plan human review, escalation, incident handling and change approval as part of the service from the beginning.</span>
                 </div>
               </div>
 
               <div style={{ marginTop: "12px", display: "flex", justifyContent: isMobile ? "stretch" : "flex-start" }}>
-                <a href="https://forms.office.com/r/qa1Z2eSKM1" target="_blank" rel="noopener noreferrer" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", justifyContent: "center", width: isMobile ? "100%" : "auto", padding: "12px 22px", borderRadius: "40px", boxShadow: "0 12px 28px rgba(37,99,235,0.18), 0 4px 12px rgba(59,130,246,0.08)" }}>
-                  Find out more →
+                <a href="/request-quote?service=AI%20Strategy" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", justifyContent: "center", width: isMobile ? "100%" : "auto", padding: "12px 22px", borderRadius: "40px", boxShadow: "0 12px 28px rgba(37,99,235,0.18), 0 4px 12px rgba(59,130,246,0.08)" }}>
+                      Talk through your needs →
                 </a>
               </div>
             </div>
@@ -5169,14 +5476,12 @@ function ContactPage() {
               onMouseEnter={(e) => (e.currentTarget.style.transform = "translateY(-6px)")}
               onMouseLeave={(e) => (e.currentTarget.style.transform = "translateY(0)")}
             >
-              <h3 style={{ fontSize: "24px", marginBottom: "12px" }}>Get a Quote</h3>
+              <h3 style={{ fontSize: "24px", marginBottom: "12px" }}>Let’s talk about your project</h3>
               <p style={{ color: "#CBD5E1", marginBottom: "24px" }}>
-                Tell us about your project and receive a customised quote within 48 hours.
+                Have a question or an early idea? Share a few details and we can talk through what might work. No pressure to have everything figured out.
               </p>
               <a
-                href="https://forms.office.com/r/qa1Z2eSKM1"
-                target="_blank"
-                rel="noopener noreferrer"
+                href="/request-quote"
                 style={{
                   ...primaryButton,
                   textDecoration: "none",
@@ -5184,7 +5489,7 @@ function ContactPage() {
                   padding: "14px 32px",
                 }}
               >
-                Request a Quote →
+                Start a conversation →
               </a>
             </div>
 
@@ -5444,21 +5749,122 @@ function ChatWidget() {
 /* ---------------- APP ---------------- */
 const mobileMenuItem = {
   width: "100%",
-  padding: "14px 18px",
+  padding: "13px 15px",
   textAlign: "left",
-  background: "transparent",
-  border: "none",
-  color: "white",
+  background: "rgba(255,255,255,0.035)",
+  border: "1px solid rgba(255,255,255,0.07)",
+  borderRadius: "12px",
+  color: "#E2E8F0",
   cursor: "pointer",
   fontSize: "15px",
+  fontWeight: 600,
+  transition: "background 160ms ease, border-color 160ms ease, color 160ms ease",
 };
+const mobileNavigationItems = [
+  { page: "home", label: "Home" },
+  { page: "automation", label: "Automation & AI" },
+  { page: "training", label: "AI Training" },
+  { page: "governance", label: "Governance & Quality" },
+  { page: "film", label: "Film Project" },
+  { page: "research", label: "Research" },
+  { page: "members", label: "Member Access" },
+];
+
+function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <style>{`
+        .site-footer { padding: 38px clamp(20px, 5vw, 72px) 20px; border-top: 1px solid rgba(147,197,253,.12); background: #050D18; color: #CBD5E1; }
+        .site-footer-inner { width: min(1240px, 100%); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 30px 48px; }
+        .site-footer-brand strong { display: block; color: #F8FAFC; font-size: 16px; }
+        .site-footer-tagline { display: block; margin-top: 6px; color: #94A3B8; font-size: 13px; line-height: 1.6; }
+        .site-footer-nav { display: grid; grid-template-columns: repeat(2, max-content); gap: 14px 36px; }
+        .site-footer-link { color: #CBD5E1; font-size: 14px; line-height: 1.6; text-decoration: none; transition: color 160ms ease; }
+        .site-footer-link:hover, .site-footer-link:focus-visible { color: #93C5FD; }
+        .site-footer-bottom { grid-column: 1 / -1; padding-top: 16px; border-top: 1px solid rgba(147,197,253,.1); color: #64748B; font-size: 12px; }
+        @media (max-width: 640px) {
+          .site-footer { padding-top: 30px; }
+          .site-footer-inner { grid-template-columns: 1fr; gap: 22px; }
+          .site-footer-nav { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+          .site-footer-bottom { grid-column: 1; }
+        }
+      `}</style>
+      <div className="site-footer-inner">
+        <div className="site-footer-brand">
+          <strong>ImpactQi</strong>
+          <span className="site-footer-tagline">Research-led insight. Human-centred transformation.</span>
+        </div>
+        <nav className="site-footer-nav" aria-label="Footer">
+          <a className="site-footer-link" href="/services">Services</a>
+          <a className="site-footer-link" href="/contact">Contact</a>
+          <a className="site-footer-link" href="/terms-and-conditions">Terms &amp; Conditions</a>
+          <a className="site-footer-link" href="mailto:info@impactqi.online">info@impactqi.online</a>
+        </nav>
+        <div className="site-footer-bottom">
+          © {new Date().getFullYear()} ImpactQi. All rights reserved.
+        </div>
+      </div>
+    </footer>
+  );
+}
+
 export default function App() {
-  const [activePage, setActivePage] = useState("home");
+  const [activePage, setActivePage] = useState(() => {
+    if (window.location.pathname === "/request-quote") return "quote-request";
+    if (window.location.pathname === "/book-consultation") return "book-consultation";
+    if (window.location.pathname === "/admin/quotes") return "admin-quotes";
+    if (window.location.pathname === "/terms" || window.location.pathname === "/terms-and-conditions") return "terms";
+    if (window.location.pathname === "/services") return "services";
+    if (window.location.pathname === "/contact") return "contact";
+    if (window.location.pathname === "/members" || window.location.pathname.startsWith("/member")) return "members";
+    if (window.location.pathname.startsWith("/film/")) return "film";
+    if (window.location.pathname.startsWith("/research/")) return "research";
+    return "home";
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isMobile = useIsMobile();
   const mobileMenuRef = useRef(null);
 
   const lastFocusedRef = useRef(null);
+
+  useEffect(() => {
+    if (["quote-request", "book-consultation", "admin-quotes"].includes(activePage)) return;
+    if (["/request-quote", "/book-consultation", "/admin/quotes"].includes(window.location.pathname)) {
+      window.history.replaceState({}, "", "/");
+    }
+  }, [activePage]);
+
+  useEffect(() => {
+    const pathname = window.location.pathname;
+    const filmMatch = pathname.match(/^\/film\/([^/]+)/);
+    const researchMatch = pathname.match(/^\/research\/([^/]+)/);
+    if (!filmMatch && !researchMatch) return;
+
+    let cancelled = false;
+    const kind = filmMatch ? "film" : "research";
+    const slug = (filmMatch || researchMatch)[1];
+    if (isFreeContent(kind, slug)) return;
+
+    const protectDirectLink = async () => {
+      let subscriptionStatus = null;
+      if (supabase) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (sessionData.session?.user) {
+          const { data: profile } = await supabase
+            .from("member_profiles")
+            .select("subscription_status")
+            .eq("id", sessionData.session.user.id)
+            .maybeSingle();
+          subscriptionStatus = profile?.subscription_status;
+        }
+      }
+      if (!cancelled && subscriptionStatus !== "active") {
+        window.location.replace(memberSignUpUrl(pathname));
+      }
+    };
+    protectDirectLink();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -5479,11 +5885,9 @@ export default function App() {
     return () => {
       document.body.style.overflow = "";
       window.removeEventListener("keydown", onKey);
-      try { lastFocusedRef.current?.focus(); } catch {}
+      if (lastFocusedRef.current?.isConnected) lastFocusedRef.current.focus();
     };
   }, [mobileMenuOpen]);
-
-  const menuVariant = isMobile && activePage === "automation" ? "compact" : "drawer";
 
   // focus trap inside mobile menu
   useEffect(() => {
@@ -5661,7 +6065,7 @@ export default function App() {
           top: 0,
           width: "100%",
           zIndex: 100,
-          padding: "24px 80px",
+          padding: isMobile ? "16px 18px" : "18px 32px",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -5671,16 +6075,26 @@ export default function App() {
           boxSizing: "border-box",
         }}
       >
-        <div
+        <button
+          type="button"
+          className={isMobile ? "mobile-brand-menu-toggle" : undefined}
+          aria-label={isMobile ? (mobileMenuOpen ? "Close navigation menu" : "Open navigation menu") : "Go to Home"}
+          aria-expanded={isMobile ? mobileMenuOpen : undefined}
+          aria-controls={isMobile ? "mobile-site-navigation" : undefined}
           style={{
             display: "flex",
             alignItems: "center",
             gap: "18px",
+            padding: 0,
+            border: "none",
+            background: "transparent",
+            color: "inherit",
             cursor: "pointer",
+            transform: "none",
           }}
           onClick={() => {
             if (isMobile) {
-              setMobileMenuOpen(!mobileMenuOpen);
+              setMobileMenuOpen((open) => !open);
             } else {
               setActivePage("home");
             }
@@ -5695,34 +6109,65 @@ export default function App() {
               objectFit: "contain",
             }}
           />
-          <h1
+          <span
             style={{
-              margin: 0,
               fontSize: "30px",
               fontWeight: "800",
               letterSpacing: "-1px",
+              whiteSpace: "nowrap",
             }}
           >
             ImpactQi
-          </h1>
-        </div>
+          </span>
+          {isMobile && (
+            <span
+              aria-hidden="true"
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 3,
+                width: 15,
+                marginLeft: 2,
+                opacity: 0.8,
+              }}
+            >
+              <span style={{ height: 2, borderRadius: 2, background: "#93C5FD" }} />
+              <span style={{ height: 2, borderRadius: 2, background: "#93C5FD" }} />
+              <span style={{ height: 2, borderRadius: 2, background: "#93C5FD" }} />
+            </span>
+          )}
+        </button>
+        {isMobile && (
+          <button
+            type="button"
+            className="mobile-menu-toggle"
+            aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-site-navigation"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            <span />
+            <span />
+            <span />
+          </button>
+        )}
         
 {!isMobile && (
   <div
     className="main-nav"
     style={{
       display: "flex",
-      gap: "40px",
+      gap: "12px",
     }}
   >
           <button onClick={() => setActivePage("home")} style={navButtonReset}>
             <span style={navItemStyle("home")}>Home</span>
           </button>
-          <button onClick={() => setActivePage("services")} style={navButtonReset}>
-            <span style={navItemStyle("services")}>Services</span>
-          </button>
           <button onClick={() => setActivePage("automation")} style={navButtonReset}>
             <span style={navItemStyle("automation")}>Automation & AI</span>
+          </button>
+          <button onClick={() => setActivePage("training")} style={navButtonReset}>
+            <span style={navItemStyle("training")}>AI Training</span>
           </button>
           <button onClick={() => setActivePage("governance")} style={navButtonReset}>
             <span style={navItemStyle("governance")}>Governance & Quality</span>
@@ -5733,9 +6178,9 @@ export default function App() {
           <button onClick={() => setActivePage("research")} style={navButtonReset}>
             <span style={navItemStyle("research")}>Research</span>
           </button>
-          <button onClick={() => setActivePage("contact")} style={navButtonReset}>
-  <span style={navItemStyle("contact")}>Contact</span>
-</button>
+         <button onClick={() => setActivePage("members")} style={navButtonReset}>
+           <span style={navItemStyle("members")}>Member Access</span>
+         </button>
   </div>
 )}
       </nav>
@@ -5747,7 +6192,10 @@ export default function App() {
           ref={mobileMenuRef}
           style={{
             position: "fixed",
-            inset: 0,
+            top: "96px",
+            right: 0,
+            bottom: 0,
+            left: 0,
             zIndex: 9999,
             display: "flex",
             alignItems: "flex-start",
@@ -5755,73 +6203,112 @@ export default function App() {
             background: "rgba(2,6,23,0.12)",
             backdropFilter: "blur(4px)",
             animation: "fadeIn 220ms ease",
-            paddingTop: "6px",
+            paddingTop: "8px",
           }}
           onClick={(e) => {
             if (e.target === mobileMenuRef.current) setMobileMenuOpen(false);
           }}
         >
           <div
-            style={{
-              width: "min(680px,94%)",
-              maxWidth: 680,
-              height: "auto",
-              marginTop: "84px",
+                id="mobile-site-navigation"
+                aria-label="Mobile navigation"
+                style={{
+                  width: "min(440px, calc(100% - 24px))",
+                  marginTop: 0,
               background: "linear-gradient(180deg, rgba(12,18,28,0.98), rgba(8,14,22,0.99))",
-              boxShadow: "0 30px 70px rgba(2,6,23,0.7)",
-              padding: "20px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              transform: "translateX(0)",
-              animation: "slideInPanel 260ms ease",
-              animationFillMode: "forwards",
-              borderRadius: 20,
-              maxHeight: "80vh",
-              overflow: "auto",
-            }}
-          >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                      <div>
-                        <div style={{ fontWeight: 800, fontSize: 18 }}>ImpactQi</div>
-                        <div style={{ fontSize: 12, color: "#93C5FD" }}>Navigate</div>
-                      </div>
-                    </div>
-
-                  <nav style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }}>
-                    <button onClick={() => { setActivePage("home"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Home</button>
-                    <button onClick={() => { setActivePage("services"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Services</button>
-                    <button onClick={() => { setActivePage("automation"); setMobileMenuOpen(false); }} style={{ ...mobileMenuItem, background: "linear-gradient(90deg,#0f172a,#0b1a2f)", border: "1px solid rgba(96,165,250,0.08)", color: "#93C5FD", fontWeight: 800 }}>Automation & AI</button>
-                    <button onClick={() => { setActivePage("governance"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Governance & Quality</button>
-                    <button onClick={() => { setActivePage("film"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Film Project</button>
-                    <button onClick={() => { setActivePage("research"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Research</button>
-                    <button onClick={() => { setActivePage("contact"); setMobileMenuOpen(false); }} style={mobileMenuItem}>Contact</button>
-                  </nav>
-
-                  <div style={{ marginTop: "auto", display: "flex", gap: 12, flexDirection: "column" }}>
-                    <a href="https://forms.office.com/r/qa1Z2eSKM1" target="_blank" rel="noopener noreferrer" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", justifyContent: "center" }}>Request a Quote</a>
-                    <a href="/contact" style={{ ...secondaryButton, textDecoration: "none", display: "inline-flex", justifyContent: "center" }}>Help & Support</a>
+                  boxShadow: "0 24px 60px rgba(2,6,23,0.5)",
+                  border: "1px solid rgba(147,197,253,0.16)",
+                  padding: "16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 10,
+                  borderRadius: 18,
+                  maxHeight: "calc(100vh - 100px)",
+                  overflow: "auto",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "2px 4px 8px" }}>
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: 18 }}>Explore ImpactQi</div>
+                    <div style={{ fontSize: 12, color: "#94A3B8", marginTop: 3 }}>Choose a page to visit</div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    aria-label="Close navigation menu"
+                    style={{ width: 40, height: 40, borderRadius: 12, border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.05)", color: "#E2E8F0", fontSize: 20, cursor: "pointer" }}
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <nav aria-label="Main" style={{ display: "grid", gap: 7, marginTop: 4 }}>
+                  {mobileNavigationItems.map(({ page, label }) => (
+                    <button
+                      key={page}
+                      type="button"
+                      aria-current={activePage === page ? "page" : undefined}
+                      onClick={() => { setActivePage(page); setMobileMenuOpen(false); }}
+                      style={{
+                        ...mobileMenuItem,
+                        ...(activePage === page ? {
+                          background: "rgba(96,165,250,0.12)",
+                          borderColor: "rgba(96,165,250,0.35)",
+                          color: "#BFDBFE",
+                        } : {}),
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+
+                <div style={{ marginTop: 6, display: "grid", gap: 9 }}>
+                  <a href="/request-quote" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", justifyContent: "center", padding: "13px 18px" }}>Start a conversation</a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      window.dispatchEvent(new Event("impactqi:open-chat"));
+                    }}
+                    style={{ ...secondaryButton, display: "inline-flex", justifyContent: "center", padding: "13px 18px" }}
+                  >
+                    Help & Support
+                  </button>
                 </div>
               </div>
-            )}
+          </div>
+              )}
 
-      {activePage === "research" ? (
+      {activePage === "quote-request" ? (
+        <QuoteRequestPage />
+      ) : activePage === "book-consultation" ? (
+        <BookConsultationPage />
+      ) : activePage === "admin-quotes" ? (
+        <AdminQuotesPage />
+      ) : activePage === "research" ? (
         <ResearchPage />
       ) : activePage === "film" ? (
         <FilmProjectsPage />
       ) : activePage === "automation" ? (
         <AutomationAIPage />
+      ) : activePage === "training" ? (
+        <TrainingPage />
       ) : activePage === "governance" ? (
         <GovernancePage />
       ) : activePage === "services" ? (
         <ServicesPage />
+      ) : activePage === "members" ? (
+        <MembersPage onNavigate={setActivePage} />
+      ) : activePage === "terms" ? (
+        <TermsPage />
       ) : activePage === "contact" ? (
         <ContactPage />
       ) : (
         <HomePage onNavigate={setActivePage} />
       )}
 
+      <SiteFooter />
       <ChatWidget />
     </div>
   );

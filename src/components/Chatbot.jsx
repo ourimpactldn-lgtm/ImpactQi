@@ -1,45 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 
 const quickPrompts = [
-  "Can you explain your automation work?",
-  "How do you support film and storytelling?",
-  "What about research and evaluation?",
+  "What AI support do you offer?",
+  "What training could help my team?",
+  "How can you help with research?",
+  "What do I get with membership?",
 ];
+
+const contactEmail = "info@impactqi.online";
+
+function createWelcomeMessage(text = "Hello, I’m the ImpactQi assistant. I can help you explore AI and automation, training, research and evaluation, film and storytelling, and membership. Ask a quick question or tell me what you are hoping to achieve. If you would prefer to speak with someone, I can help with that too.") {
+  return { role: "bot", text, timestamp: Date.now() };
+}
 
 export default function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState(() => {
-    if (typeof window === "undefined") {
-      return [];
-    }
-
-    const saved = window.localStorage.getItem("impactqi-chat");
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        return [];
-      }
-    }
-
-    return [
-      {
-        role: "bot",
-        text: "Hello. I am the Impact QI Assistant. I can help with questions about research, public health, documentary storytelling, automation, and training.",
-        timestamp: Date.now(),
-      },
-    ];
-  });
+  const [messages, setMessages] = useState(() => [createWelcomeMessage()]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+  const requestIdRef = useRef(0);
+  const requestControllerRef = useRef(null);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("impactqi-chat", JSON.stringify(messages));
+    try {
+      window.localStorage.removeItem("impactqi-chat");
+    } catch (error) {
+      console.warn("Could not remove older saved chatbot history from this browser:", error);
     }
-  }, [messages]);
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -47,9 +37,26 @@ export default function Chatbot() {
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 180);
+      const timeoutId = window.setTimeout(() => inputRef.current?.focus(), 180);
+      return () => window.clearTimeout(timeoutId);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    const openChat = () => setIsOpen(true);
+    window.addEventListener("impactqi:open-chat", openChat);
+    return () => window.removeEventListener("impactqi:open-chat", openChat);
+  }, []);
+
+  const closeChat = () => {
+    requestIdRef.current += 1;
+    requestControllerRef.current?.abort();
+    requestControllerRef.current = null;
+    setMessages([createWelcomeMessage()]);
+    setInput("");
+    setLoading(false);
+    setIsOpen(false);
+  };
 
   const sendMessage = async (overrideText) => {
     const currentText = (overrideText ?? input).trim();
@@ -61,12 +68,23 @@ export default function Chatbot() {
     ]);
     setInput("");
     setLoading(true);
+    const history = messages
+      .filter((message) => message.role === "user" || message.role === "bot")
+      .slice(-8)
+      .map((message) => ({
+        role: message.role === "bot" ? "assistant" : "user",
+        content: message.text,
+      }));
+    const requestId = ++requestIdRef.current;
+    const controller = new AbortController();
+    requestControllerRef.current = controller;
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: currentText }),
+        body: JSON.stringify({ message: currentText, history }),
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -74,25 +92,32 @@ export default function Chatbot() {
       }
 
       const data = await res.json();
+      if (requestId !== requestIdRef.current) return;
       setMessages((prev) => [
         ...prev,
         {
           role: "bot",
-          text: data.reply || "I am here to help. Please ask a question about our work or services.",
+          text: data.reply || "I’m here to help. Ask a question about our work, or tell me what you would like to explore.",
+          escalate: Boolean(data.escalate),
           timestamp: Date.now(),
         },
       ]);
     } catch (error) {
+      if (error.name === "AbortError" || requestId !== requestIdRef.current) return;
       setMessages((prev) => [
         ...prev,
         {
           role: "bot",
-          text: "I am sorry, I could not reply just now. Please try again or contact us directly for a tailored conversation.",
+          text: "I’m sorry, I could not reply just now. Please try again, or email the ImpactQi team and someone will be happy to help.",
+          escalate: true,
           timestamp: Date.now(),
         },
       ]);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) {
+        requestControllerRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -102,7 +127,7 @@ export default function Chatbot() {
       sendMessage();
     }
     if (event.key === "Escape") {
-      setIsOpen(false);
+      closeChat();
     }
   };
 
@@ -110,7 +135,7 @@ export default function Chatbot() {
     setMessages([
       {
         role: "bot",
-        text: "Chat cleared. I can assist with questions about our services, projects, and expertise.",
+        text: "Chat cleared. What would you like to explore? I can help with AI and automation, training, research, film, membership, or contacting the team.",
         timestamp: Date.now(),
       },
     ]);
@@ -121,23 +146,23 @@ export default function Chatbot() {
 
   function linkify(text) {
     if (!text) return null;
-    const urlRegex = /https?:\/\/[^"]+/i;
-    const parts = text.split(/(https?:\/\/[^\s]+)/g);
+    const parts = text.split(/(https?:\/\/[^\s]+|mailto:[^\s]+|\/(?:request-quote|members)(?:\?[^\s]*)?)/gi);
     return parts.map((part, i) => {
       if (!part) return null;
-      if (part.match(/https?:\/\//i)) {
-        // Render friendly labels for known forms/quote links
+      if (part.match(/^(https?:\/\/|mailto:)/i) || part.startsWith("/request-quote")) {
         try {
-          const urlObj = new URL(part);
-          const hostname = urlObj.hostname || "";
-          const isForms = hostname.includes("forms.office.com") || hostname.includes("office.com");
-          const label = isForms ? "Request a Quote" : null;
+          const urlObj = part.startsWith("/") ? null : new URL(part);
+          const label = part.toLowerCase().startsWith("mailto:")
+            ? "Email the ImpactQi team"
+            : part.startsWith("/request-quote") ? "Start a conversation"
+              : part.startsWith("/members") ? "Open Member Access"
+                : null;
           return (
-            <a key={i} href={part} target="_blank" rel="noopener noreferrer" aria-label={label || part} style={{ color: "#93C5FD", textDecoration: "underline" }}>
+            <a key={i} href={part} target={urlObj && !label ? "_blank" : undefined} rel={urlObj && !label ? "noopener noreferrer" : undefined} aria-label={label || part} style={{ color: "#93C5FD", textDecoration: "underline" }}>
               {label || part}
             </a>
           );
-        } catch (e) {
+        } catch {
           return (
             <a key={i} href={part} target="_blank" rel="noopener noreferrer" style={{ color: "#93C5FD", textDecoration: "underline" }}>
               {part}
@@ -149,16 +174,36 @@ export default function Chatbot() {
     });
   }
 
+  const buildEscalationHref = (context = []) => {
+    const subject = "ImpactQi chatbot enquiry";
+    const conversation = context
+      .filter((message) => message.role === "user" || message.role === "bot")
+      .slice(-6)
+      .map((message) => {
+        const label = message.role === "user" ? "Visitor" : "ImpactQi assistant";
+        const excerpt = message.text.replace(/\s+/g, " ").slice(0, 400);
+        return `${label}: ${excerpt}`;
+      })
+      .join("\n");
+    const body = conversation
+      ? `Hello ImpactQi team,\n\nI would like some help following this conversation:\n\n${conversation}\n\nThank you.`
+      : "Hello ImpactQi team,\n\nI would like to speak with someone about your services.\n\nThank you.";
+    return `mailto:${contactEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
   return (
-    <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1100 }}>
+    <div className="chatbot-widget" style={{ position: "fixed", bottom: 20, right: 20, zIndex: 1100 }}>
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        aria-label="Toggle assistant"
+        className="chatbot-toggle"
+        onClick={() => isOpen ? closeChat() : setIsOpen(true)}
+        aria-label={isOpen ? "Close ImpactQi assistant chat" : "Open ImpactQi assistant chat"}
+        aria-expanded={isOpen}
+        aria-controls="impactqi-chat-panel"
         style={{
-          border: "none",
-          background: "linear-gradient(135deg, rgba(37,99,235,0.95), rgba(96,165,250,0.95))",
-          boxShadow: "0 16px 36px rgba(37,99,235,0.35)",
+          border: "1px solid rgba(147,197,253,0.24)",
+          background: "linear-gradient(135deg, rgba(15,23,42,0.98), rgba(30,41,59,0.98))",
+          boxShadow: "0 10px 28px rgba(2,6,23,0.46), 0 0 18px rgba(96,165,250,0.12)",
           display: "flex",
           alignItems: "center",
           gap: 12,
@@ -166,35 +211,27 @@ export default function Chatbot() {
           borderRadius: "999px",
           cursor: "pointer",
           color: "white",
-          animation: "floatAvatar 2.8s ease-in-out infinite",
+          transition: "box-shadow 180ms ease, border-color 180ms ease, transform 180ms ease",
         }}
       >
-        <div
-          style={{
-            width: 54,
-            height: 54,
-            borderRadius: "50%",
-            background: "linear-gradient(135deg, #0F172A, #1E3A8A)",
-            border: "2px solid rgba(255,255,255,0.28)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontWeight: 800,
-            fontSize: 20,
-            letterSpacing: 1,
-            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.15)",
-          }}
-        >
-        QI
-        </div>
-        <div style={{ textAlign: "left", lineHeight: 1.2 }}>
-          <div style={{ fontWeight: 800, fontSize: 14 }}>Impact QI</div>
+        <img
+          src="/impactqi-assistant.png"
+          alt=""
+          width="58"
+          height="58"
+          style={{ width: 58, height: 58, objectFit: "contain", filter: "drop-shadow(0 3px 8px rgba(96,165,250,0.14))" }}
+        />
+        <div className="chatbot-toggle-label" style={{ textAlign: "left", lineHeight: 1.2 }}>
+          <div style={{ fontWeight: 800, fontSize: 14 }}>ImpactQi</div>
           <div style={{ fontSize: 11, opacity: 0.9 }}>Ask me anything</div>
         </div>
       </button>
 
       {isOpen && (
         <div
+          id="impactqi-chat-panel"
+          role="dialog"
+          aria-label="ImpactQi assistant"
           style={{
             position: "absolute",
             right: 0,
@@ -212,12 +249,11 @@ export default function Chatbot() {
         >
           <div style={{ padding: "14px 16px", background: "rgba(37, 99, 235, 0.16)", borderBottom: "1px solid rgba(255,255,255,0.1)", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
-              <div style={{ fontWeight: 700, color: "#E0F2FE" }}>Impact QI Assistant</div>
-              <div style={{ fontSize: 12, color: "#93C5FD" }}>Professional support for your questions</div>
+              <div style={{ fontWeight: 700, color: "#E0F2FE" }}>ImpactQi assistant</div>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" onClick={clearChat} style={{ background: "transparent", border: "none", color: "#CBD5E1", cursor: "pointer", fontSize: 15 }} aria-label="Clear chat">🗑️</button>
-              <button type="button" onClick={() => setIsOpen(false)} style={{ background: "transparent", border: "none", color: "#CBD5E1", cursor: "pointer", fontSize: 18 }} aria-label="Close chat">✕</button>
+              <button type="button" onClick={closeChat} style={{ background: "transparent", border: "none", color: "#CBD5E1", cursor: "pointer", fontSize: 18 }} aria-label="Close chat">✕</button>
             </div>
           </div>
 
@@ -238,6 +274,23 @@ export default function Chatbot() {
                   >
                     {linkify(message.text) || message.text}
                   </div>
+                  {message.role === "bot" && message.escalate && (
+                    <a
+                      href={buildEscalationHref(messages.slice(0, index + 1))}
+                      style={{
+                        display: "inline-block",
+                        margin: "8px 4px 0",
+                        padding: "7px 10px",
+                        border: "1px solid rgba(147,197,253,0.35)",
+                        borderRadius: 999,
+                        color: "#BFDBFE",
+                        fontSize: 12,
+                        textDecoration: "none",
+                      }}
+                    >
+                      Email the team with this conversation
+                    </a>
+                  )}
                   <div style={{ fontSize: 11, color: "#64748B", marginTop: 4, textAlign: message.role === "user" ? "right" : "left" }}>{message.timestamp ? formatTime(message.timestamp) : ""}</div>
                 </div>
               </div>
@@ -275,12 +328,14 @@ export default function Chatbot() {
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask about our work, services, or projects..."
+                aria-label="Message the ImpactQi assistant"
                 style={{ flex: 1, borderRadius: 999, border: "1px solid rgba(255,255,255,0.16)", background: "rgba(255,255,255,0.05)", color: "#F8FAFC", padding: "10px 12px", outline: "none", fontSize: 14 }}
               />
               <button
                 type="button"
                 onClick={() => sendMessage()}
                 disabled={loading}
+                aria-label="Send message"
                 style={{ border: "none", borderRadius: 999, padding: "10px 14px", background: "linear-gradient(135deg, #2563EB, #60A5FA)", color: "white", cursor: loading ? "not-allowed" : "pointer", opacity: loading ? 0.7 : 1 }}
               >
                 Send
@@ -295,9 +350,11 @@ export default function Chatbot() {
           0%, 100% { opacity: 0.4; transform: scale(0.9); }
           50% { opacity: 1; transform: scale(1.1); }
         }
-        @keyframes floatAvatar {
-          0%, 100% { transform: translateY(0px); }
-          50% { transform: translateY(-4px); }
+        @media (max-width: 480px) {
+          .chatbot-widget { bottom: 12px !important; right: 12px !important; }
+          .chatbot-toggle { padding: 5px !important; }
+          .chatbot-toggle-label { display: none; }
+          #impactqi-chat-panel { width: min(420px, calc(100vw - 48px)) !important; }
         }
       `}</style>
     </div>

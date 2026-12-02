@@ -1,9 +1,145 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildProfessionalReply } from '../api/chat.js';
+import handler, { buildProfessionalReply } from '../api/chat.js';
 
 test('returns a more helpful fallback for unsupported questions', () => {
   const reply = buildProfessionalReply('How can I build an AI strategy for my nonprofit?');
 
-  assert.match(reply.toLowerCase(), /i can help|more detail|tailored|contact|conversation|suggest/i);
+  assert.match(reply.toLowerCase(), /verified|email|request a quote/i);
+});
+
+test('covers the specific Copilot agent and evaluation scope', () => {
+  const reply = buildProfessionalReply('Can you evaluate token usage and grounding in a Copilot Studio agent?');
+
+  assert.match(reply, /knowledge grounding/i);
+  assert.match(reply, /token usage/i);
+  assert.match(reply, /cost per task/i);
+});
+
+test('offers email escalation when it cannot verify an answer', () => {
+  const reply = buildProfessionalReply('What are your exact delivery dates for this project?');
+
+  assert.match(reply, /info@impactqi\.online/);
+});
+
+test('describes beginner-friendly AI training and group rates', () => {
+  const reply = buildProfessionalReply('What AI training do you offer for our team?');
+
+  assert.match(reply, /approachable AI basics/i);
+  assert.doesNotMatch(reply, /Bing Chat|VS Code|GitHub Copilot|Microsoft Copilot Studio/i);
+  assert.match(reply, /public-sector data analysis and AI experience/i);
+  assert.match(reply, /group discounts are available/i);
+  assert.match(reply, /request-quote\?service=AI%20Training/i);
+});
+
+test('describes trainer qualifications professionally without inventing certifications', () => {
+  const reply = buildProfessionalReply('What are the qualifications and credentials of your AI trainers?');
+
+  assert.match(reply, /Microsoft-qualified/i);
+  assert.match(reply, /public-sector training/i);
+  assert.match(reply, /years of experience in digital transformation/i);
+  assert.doesNotMatch(reply, /certified in|certification in|years of experience: \d+/i);
+});
+
+test('offers clear service topics without requiring a finished brief', () => {
+  const reply = buildProfessionalReply('What services do you offer?');
+
+  assert.match(reply, /AI and digital solutions/i);
+  assert.match(reply, /practical training and workshops/i);
+  assert.match(reply, /research and evaluation/i);
+  assert.match(reply, /no commitment/i);
+});
+
+test('explains current membership benefits without promising coming-soon resources', () => {
+  const reply = buildProfessionalReply('What are the benefits of membership?');
+
+  assert.match(reply, /member-only films, interviews and research publications/i);
+  assert.match(reply, /Vacci-Nation/i);
+  assert.match(reply, /coming soon/i);
+  assert.match(reply, /\/members/i);
+});
+
+test('gives current monthly and annual membership prices and subscription flow', () => {
+  const reply = buildProfessionalReply('How much does membership cost monthly or annually?');
+
+  assert.match(reply, /£6\.99 per month/i);
+  assert.match(reply, /£76\.99 per year/i);
+  assert.match(reply, /sign in or create an account first/i);
+});
+
+test('distinguishes the newsletter from paid member access', () => {
+  const reply = buildProfessionalReply('Is the newsletter the same as membership?');
+
+  assert.match(reply, /homepage newsletter is separate from Member Access/i);
+  assert.match(reply, /paid membership/i);
+});
+
+test('makes human escalation easy to request', async () => {
+  const originalKey = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  const response = {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await handler({ method: 'POST', body: { message: 'Can I speak to the team?' } }, response);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.escalate, true);
+    assert.match(response.body.reply, /info@impactqi\.online/);
+  } finally {
+    if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = originalKey;
+  }
+});
+
+test('uses the site context and recent conversation for specific questions', async () => {
+  const originalKey = process.env.OPENROUTER_API_KEY;
+  const originalFetch = global.fetch;
+  let requestBody;
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  global.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'A grounded answer.' } }] }),
+    };
+  };
+
+  const response = {
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(body) {
+      this.body = body;
+      return this;
+    },
+  };
+
+  try {
+    await handler({
+      method: 'POST',
+      body: {
+        message: 'How do you evaluate an agent?',
+        history: [{ role: 'user', content: 'We use Copilot Studio.' }],
+      },
+    }, response);
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.reply, 'A grounded answer.');
+    assert.match(requestBody.messages[0].content, /token consumption/i);
+    assert.deepEqual(requestBody.messages[1], { role: 'user', content: 'We use Copilot Studio.' });
+    assert.deepEqual(requestBody.messages[2], { role: 'user', content: 'How do you evaluate an agent?' });
+  } finally {
+    global.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = originalKey;
+  }
 });
