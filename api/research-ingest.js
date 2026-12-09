@@ -72,6 +72,28 @@ function normalizeStringList(
   return normalized;
 }
 
+function optionalClassificationList(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  return normalizeStringList(value, fieldName);
+}
+
+function optionalBoolean(value, fieldName) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "boolean") {
+    throw new ResearchValidationError(`${fieldName} must be true or false.`);
+  }
+  return value;
+}
+
+function parseOptionalInteger(value, fieldName) {
+  if (value === undefined || value === null || value === "") return null;
+  const parsed = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isInteger(parsed)) {
+    throw new ResearchValidationError(`${fieldName} must be an integer.`);
+  }
+  return parsed;
+}
+
 function isValidHttpUrl(value) {
   try {
     const parsed = new URL(value);
@@ -267,6 +289,28 @@ export function validateResearchPayload(body) {
     { maxItems: 30 },
   );
 
+  // AI-generated research classification fields.
+  const citation = cleanOptionalString(pick(body, "citation"), 2000, "citation");
+  const disciplines = optionalClassificationList(pick(body, "disciplines"), "disciplines");
+  const demographics = optionalClassificationList(pick(body, "demographics"), "demographics");
+  const publicHealthPrograms = optionalClassificationList(
+    pick(body, "public_health_programs", "publicHealthPrograms"),
+    "public_health_programs",
+  );
+  const geography = optionalClassificationList(pick(body, "geography"), "geography");
+  const priorityRating = parseOptionalInteger(
+    pick(body, "priority_rating", "priorityRating"),
+    "priority_rating",
+  );
+  const isKeyResearch = optionalBoolean(
+    pick(body, "is_key_research", "isKeyResearch"),
+    "is_key_research",
+  );
+  const isHighValue = optionalBoolean(
+    pick(body, "is_high_value", "isHighValue"),
+    "is_high_value",
+  );
+
   const rawMetadataInput = pick(body, "raw_metadata", "rawMetadata");
   let rawMetadata = {};
   if (rawMetadataInput !== undefined && rawMetadataInput !== null) {
@@ -294,6 +338,14 @@ export function validateResearchPayload(body) {
     p_linkedin_published_at: linkedinPublishedAt,
     p_initial_topics: initialTopics,
     p_raw_metadata: rawMetadata,
+    p_citation: citation,
+    p_disciplines: disciplines,
+    p_demographics: demographics,
+    p_public_health_programs: publicHealthPrograms,
+    p_geography: geography,
+    p_priority_rating: priorityRating,
+    p_is_key_research: isKeyResearch,
+    p_is_high_value: isHighValue,
   };
 }
 
@@ -388,6 +440,14 @@ export function createResearchIngestHandler({ getSupabaseClient = getDefaultSupa
           id: item.id,
           pmid: item.pmid,
           title: item.title,
+          citation: item.citation,
+          disciplines: item.disciplines,
+          demographics: item.demographics,
+          public_health_programs: item.public_health_programs,
+          geography: item.geography,
+          priority_rating: item.priority_rating,
+          is_key_research: item.is_key_research,
+          is_high_value: item.is_high_value,
           status: item.status,
           access_tier: item.access_tier,
           source_url: item.source_url,
