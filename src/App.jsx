@@ -2089,7 +2089,7 @@ function AutomationAIPage() {
             marginBottom: "90px"
           }}
         >
-          We design Copilot Studio experiences and AI agents that connect people to trusted knowledge, support real work and fit responsibly into everyday services. From discovery and development to evaluation and ongoing optimisation, each solution is shaped around your users, data and governance needs.
+          We design digital solutions and AI agents that connect people to trusted knowledge, support real work and fit responsibly into everyday services. From discovery and development to evaluation and ongoing optimisation, each solution is shaped around your users, data and governance needs.
         </p>
 
         <div
@@ -2196,7 +2196,7 @@ function AutomationAIPage() {
           >
             <div>
               <p style={{ ...automationText, marginBottom: "22px" }}>
-                We design conversational experiences in Copilot Studio around real user journeys: grounded in approved content, connected to the right workflows, and clear about when a person should step in. The interface below illustrates one way an organisation could guide users through support and service tasks.
+                We design conversational experiences in agentic workflowa around real user journeys: grounded in approved content, connected to the right workflows, and clear about when a person should step in. The interface below illustrates one way an organisation could guide users through support and service tasks.
                 Example use cases:
               </p>
 
@@ -2411,8 +2411,8 @@ function AutomationAIPage() {
               Design, develop, evaluate and improve
             </h3>
             <ul style={listStyle}>
-              <li>Agent strategy begins with clear user needs, service outcomes, and a defined role for each Copilot Studio agent.</li>
-              <li>Agent development turns that strategy into focused Copilot Studio experiences with bounded instructions and approved actions.</li>
+              <li>Agent strategy begins with clear user needs, service outcomes, and a defined role for each agent.</li>
+              <li>Agent development turns that strategy into focused agentic experiences with bounded instructions and approved actions.</li>
               <li>Knowledge grounding connects agents to relevant, permission-aware organisational content and helps keep responses tied to trusted sources.</li>
               <li>Workflow automation links conversations to practical tasks across Teams, Power Platform, and approved business systems.</li>
               <li>Actions and integrations are designed with appropriate permissions, validation, and clear feedback to users.</li>
@@ -5097,12 +5097,12 @@ function GovernancePage() {
               <h3 style={{ fontSize: "24px", margin: 0, color: "#F8FAFC" }}>Agent governance services</h3>
               <div style={{ marginTop: "18px", color: "#CBD5E1", lineHeight: 1.85 }}>
                 <div style={{ marginBottom: "12px", display: "flex", justifyContent: "center" }}>
-                  <div style={{ borderRadius: "14px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)", background: "rgba(2,6,23,0.6)", padding: "6px", width: "100%", height: isMobile ? "180px" : "220px" }}>
+                  <div style={{ borderRadius: "14px", overflow: "hidden", border: "1px solid rgba(255,255,255,0.06)", background: "rgba(2,6,23,0.6)", padding: "0px", width: "100%", height: isMobile ? "180px" : "220px" }}>
                     <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", background: "#07111F" }}>
                       <img
                         src="/governance-services-illustration.JPG"
                         alt="Illustration showing governance, people and systems"
-                        style={{ width: "100%", height: "100%", objectFit: "contain", display: "block", borderRadius: "8px" }}
+                        style={{ width: "100%", height: "100%", objectFit: "fill", display: "block", borderRadius: "8px" }}
                       />
                     </div>
                   </div>
