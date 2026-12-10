@@ -559,9 +559,15 @@ export function validateGenericResearchPayload(body) {
     "abstract",
   );
 
-  const { publicationDate } = parsePublicationDateAndYear(
+  const { publicationDate, publishedYear } = parsePublicationDateAndYear(
     pick(body, "publication_date", "publicationDate"),
-    pick(body, "published_year", "publishedYear"),
+    pick(
+      body,
+      "published_year",
+      "publishedYear",
+      "publication_year",
+      "publicationYear",
+    ),
   );
 
   const documentType =
@@ -671,6 +677,7 @@ export function validateGenericResearchPayload(body) {
 
   if (doi) rawMetadata.doi = doi;
   if (journal) rawMetadata.journal = journal;
+  if (publishedYear !== null) rawMetadata.publication_year = publishedYear;
 
   return {
     p_source_type: sourceType,
@@ -927,6 +934,7 @@ export function createResearchIngestHandler({
           title: rpcParams.p_title,
           source_url: rpcParams.p_source_url,
           publication_date: rpcParams.p_publication_date,
+          publication_year: rpcParams.p_raw_metadata.publication_year ?? null,
         },
       });
     } catch (error) {
