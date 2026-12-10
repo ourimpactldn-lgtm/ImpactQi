@@ -5,7 +5,36 @@ import assert from "node:assert/strict";
 import {
   createResearchIngestHandler,
   validateResearchPayload,
+  validateGenericResearchPayload,
 } from "../api/research-ingest.js";
+
+test("preserves published_year for generic records when no full publication date is supplied", () => {
+  const params = validateGenericResearchPayload({
+    source_type: "nhs_england",
+    source_record_id: "test-record-2026",
+    title: "NHS workforce research",
+    source_url: "https://www.england.nhs.uk/example/",
+    published_year: 2024,
+    raw_metadata: { imported_from: "Power Automate", publication_year: 2020 },
+  });
+
+  assert.equal(params.p_publication_date, null);
+  assert.equal(params.p_raw_metadata.publication_year, 2024);
+  assert.equal(params.p_raw_metadata.imported_from, "Power Automate");
+});
+
+test("derives publication_year from a generic publication date", () => {
+  const params = validateGenericResearchPayload({
+    source_type: "nhs_england",
+    source_record_id: "test-record-date",
+    title: "NHS workforce research",
+    source_url: "https://www.england.nhs.uk/example/",
+    publication_date: "2023-06-15",
+  });
+
+  assert.equal(params.p_publication_date, "2023-06-15");
+  assert.equal(params.p_raw_metadata.publication_year, 2023);
+});
 
 function createResponseMock() {
   return {
