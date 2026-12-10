@@ -173,7 +173,6 @@ export function parsePublicationDateAndYear(rawDate, rawYear) {
     return { publicationDate: null, publishedYear };
   }
 
-  // Full ISO date or ISO datetime prefix.
   const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/);
 
   if (isoMatch) {
@@ -187,7 +186,6 @@ export function parsePublicationDateAndYear(rawDate, rawYear) {
     };
   }
 
-  // Year-month.
   const ymMatch = trimmed.match(/^(\d{4})-(\d{2})$/);
 
   if (ymMatch) {
@@ -200,7 +198,6 @@ export function parsePublicationDateAndYear(rawDate, rawYear) {
     };
   }
 
-  // PubMed text date, e.g. "2026 Mar 15".
   const pubmedMatch = trimmed.match(
     /^(\d{4})\s+([A-Za-z]{3})(?:\s+(\d{1,2}))?$/,
   );
@@ -223,7 +220,6 @@ export function parsePublicationDateAndYear(rawDate, rawYear) {
     };
   }
 
-  // Year only.
   const yearOnlyMatch = trimmed.match(/^(\d{4})$/);
 
   if (yearOnlyMatch) {
@@ -413,7 +409,7 @@ export function validateResearchPayload(body) {
     { maxItems: 30 },
   );
 
-  // New research classification fields.
+  // AI-generated research classification fields.
   const citation = cleanOptionalString(
     pick(body, "citation"),
     2000,
