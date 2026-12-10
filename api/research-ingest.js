@@ -497,6 +497,204 @@ export function validateResearchPayload(body) {
   };
 }
 
+
+/*
+ * Generic validation for NHS England and future sources.
+ */
+export function validateGenericResearchPayload(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ResearchValidationError("Request body must be a JSON object.");
+  }
+
+  const sourceType = cleanOptionalString(
+    pick(body, "source_type", "sourceType"),
+    50,
+    "source_type",
+  );
+
+  if (!sourceType || !/^[a-z][a-z0-9_]{1,49}$/.test(sourceType)) {
+    throw new ResearchValidationError(
+      "source_type is required and must use lowercase letters, numbers or underscores.",
+    );
+  }
+
+  if (sourceType === "pubmed") {
+    throw new ResearchValidationError(
+      "PubMed records must use the existing PubMed ingestion route.",
+    );
+  }
+
+  const sourceRecordId = cleanOptionalString(
+    pick(body, "source_record_id", "sourceRecordId", "id"),
+    1000,
+    "source_record_id",
+  );
+
+  if (!sourceRecordId) {
+    throw new ResearchValidationError(
+      "source_record_id is required for non-PubMed sources.",
+    );
+  }
+
+  const title = cleanOptionalString(pick(body, "title"), 500, "title");
+  if (!title) {
+    throw new ResearchValidationError("title is required.");
+  }
+
+  const sourceUrl = cleanOptionalString(
+    pick(body, "source_url", "sourceUrl"),
+    2048,
+    "source_url",
+  );
+
+  if (!sourceUrl || !isValidHttpUrl(sourceUrl)) {
+    throw new ResearchValidationError(
+      "source_url must be a valid http(s) URL.",
+    );
+  }
+
+  const abstract = cleanOptionalString(
+    pick(body, "abstract", "summary"),
+    50000,
+    "abstract",
+  );
+
+  const { publicationDate } = parsePublicationDateAndYear(
+    pick(body, "publication_date", "publicationDate"),
+    pick(body, "published_year", "publishedYear"),
+  );
+
+  const documentType =
+    cleanOptionalString(
+      pick(body, "document_type", "documentType", "report_type", "reportType"),
+      100,
+      "document_type",
+    ) || "Research";
+
+  const citation = cleanOptionalString(
+    pick(body, "citation"),
+    2000,
+    "citation",
+  );
+
+  const authors = normalizeStringList(pick(body, "authors"), "authors", {
+    separator: /[;\r\n]+/,
+    separatorHint: "semicolon- or newline-separated string",
+  });
+
+  const topics = normalizeStringList(
+    pick(body, "topics", "relevant_topics", "relevantTopics"),
+    "topics",
+    { maxItems: 100 },
+  );
+
+  const disciplines = normalizeStringList(
+    pick(body, "disciplines"),
+    "disciplines",
+  );
+
+  const demographics = normalizeStringList(
+    pick(body, "demographics"),
+    "demographics",
+  );
+
+  const publicHealthPrograms = normalizeStringList(
+    pick(body, "public_health_programs", "publicHealthPrograms"),
+    "public_health_programs",
+  );
+
+  const geography = normalizeStringList(
+    pick(body, "geography"),
+    "geography",
+  );
+
+  const priorityRating = parseOptionalInteger(
+    pick(body, "priority_rating", "priorityRating"),
+    "priority_rating",
+  );
+
+  if (
+    priorityRating !== null &&
+    (priorityRating < 1 || priorityRating > 5)
+  ) {
+    throw new ResearchValidationError(
+      "priority_rating must be between 1 and 5.",
+    );
+  }
+
+  const isKeyResearch =
+    optionalBoolean(
+      pick(body, "is_key_research", "isKeyResearch"),
+      "is_key_research",
+    ) ?? false;
+
+  const isHighValue =
+    optionalBoolean(
+      pick(body, "is_high_value", "isHighValue"),
+      "is_high_value",
+    ) ?? false;
+
+  const analysisInput = pick(body, "analysis");
+  let analysis = {};
+
+  if (analysisInput !== undefined && analysisInput !== null) {
+    if (
+      typeof analysisInput !== "object" ||
+      Array.isArray(analysisInput)
+    ) {
+      throw new ResearchValidationError("analysis must be a JSON object.");
+    }
+    analysis = analysisInput;
+  }
+
+  const rawMetadataInput = pick(body, "raw_metadata", "rawMetadata");
+  let rawMetadata = {};
+
+  if (rawMetadataInput !== undefined && rawMetadataInput !== null) {
+    if (
+      typeof rawMetadataInput !== "object" ||
+      Array.isArray(rawMetadataInput)
+    ) {
+      throw new ResearchValidationError(
+        "raw_metadata must be a JSON object.",
+      );
+    }
+    rawMetadata = { ...rawMetadataInput };
+  }
+
+  const doi = normalizeDoi(pick(body, "doi", "DOI"));
+  const journal = cleanOptionalString(
+    pick(body, "journal"),
+    500,
+    "journal",
+  );
+
+  if (doi) rawMetadata.doi = doi;
+  if (journal) rawMetadata.journal = journal;
+
+  return {
+    p_source_type: sourceType,
+    p_source_record_id: sourceRecordId,
+    p_title: title,
+    p_source_url: sourceUrl,
+    p_abstract: abstract,
+    p_publication_date: publicationDate,
+    p_document_type: documentType,
+    p_citation: citation,
+    p_authors: authors,
+    p_topics: topics,
+    p_disciplines: disciplines,
+    p_demographics: demographics,
+    p_public_health_programs: publicHealthPrograms,
+    p_geography: geography,
+    p_priority_rating: priorityRating,
+    p_is_key_research: isKeyResearch,
+    p_is_high_value: isHighValue,
+    p_analysis: analysis,
+    p_raw_metadata: rawMetadata,
+  };
+}
+
 function constantTimeEquals(expected, provided) {
   if (
     typeof expected !== "string" ||
@@ -598,10 +796,23 @@ export function createResearchIngestHandler({
       }
     }
 
+    const sourceType =
+      rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+        ? pick(rawBody, "source_type", "sourceType")
+        : undefined;
+
+    const isPubMed =
+      sourceType === undefined ||
+      sourceType === null ||
+      sourceType === "" ||
+      sourceType === "pubmed";
+
     let rpcParams;
 
     try {
-      rpcParams = validateResearchPayload(rawBody);
+      rpcParams = isPubMed
+        ? validateResearchPayload(rawBody)
+        : validateGenericResearchPayload(rawBody);
     } catch (error) {
       if (error instanceof ResearchValidationError) {
         return res.status(400).json({
@@ -617,14 +828,73 @@ export function createResearchIngestHandler({
     }
 
     try {
+      if (isPubMed) {
+        const { data, error } = await supabase.rpc(
+          "upsert_pubmed_research_item",
+          rpcParams,
+        );
+
+        if (error) {
+          console.error(
+            "Failed to upsert PubMed research item:",
+            error.message || "Unknown Supabase error",
+          );
+
+          return res.status(500).json({
+            ok: false,
+            error: "Could not save research item.",
+          });
+        }
+
+        const item = Array.isArray(data) ? data[0] : data;
+
+        if (!item || !item.id) {
+          console.error(
+            "upsert_pubmed_research_item returned an unexpected empty result.",
+          );
+
+          return res.status(500).json({
+            ok: false,
+            error: "Research item response was incomplete.",
+          });
+        }
+
+        return res.status(200).json({
+          ok: true,
+          message: "PubMed research item ingested.",
+          item: {
+            id: item.id,
+            pmid: item.pmid,
+            title: item.title,
+            citation: item.citation,
+            disciplines: item.disciplines,
+            demographics: item.demographics,
+            public_health_programs: item.public_health_programs,
+            geography: item.geography,
+            priority_rating: item.priority_rating,
+            is_key_research: item.is_key_research,
+            is_high_value: item.is_high_value,
+            status: item.status,
+            access_tier: item.access_tier,
+            source_url: item.source_url,
+            linkedin_post_url: item.linkedin_post_url,
+            linkedin_post_id: item.linkedin_post_id,
+            linkedin_published_at: item.linkedin_published_at,
+            last_ingested_at: item.last_ingested_at,
+            created_at: item.created_at,
+            updated_at: item.updated_at,
+          },
+        });
+      }
+
       const { data, error } = await supabase.rpc(
-        "upsert_pubmed_research_item",
+        "upsert_research_item",
         rpcParams,
       );
 
       if (error) {
         console.error(
-          "Failed to upsert PubMed research item:",
+          "Failed to upsert research item:",
           error.message || "Unknown Supabase error",
         );
 
@@ -634,11 +904,11 @@ export function createResearchIngestHandler({
         });
       }
 
-      const item = Array.isArray(data) ? data[0] : data;
+      const itemId = Array.isArray(data) ? data[0] : data;
 
-      if (!item || !item.id) {
+      if (typeof itemId !== "string" || !itemId) {
         console.error(
-          "upsert_pubmed_research_item returned an unexpected empty result.",
+          "upsert_research_item returned an unexpected result.",
         );
 
         return res.status(500).json({
@@ -651,26 +921,12 @@ export function createResearchIngestHandler({
         ok: true,
         message: "Research item ingested.",
         item: {
-          id: item.id,
-          pmid: item.pmid,
-          title: item.title,
-          citation: item.citation,
-          disciplines: item.disciplines,
-          demographics: item.demographics,
-          public_health_programs: item.public_health_programs,
-          geography: item.geography,
-          priority_rating: item.priority_rating,
-          is_key_research: item.is_key_research,
-          is_high_value: item.is_high_value,
-          status: item.status,
-          access_tier: item.access_tier,
-          source_url: item.source_url,
-          linkedin_post_url: item.linkedin_post_url,
-          linkedin_post_id: item.linkedin_post_id,
-          linkedin_published_at: item.linkedin_published_at,
-          last_ingested_at: item.last_ingested_at,
-          created_at: item.created_at,
-          updated_at: item.updated_at,
+          id: itemId,
+          source_type: rpcParams.p_source_type,
+          source_record_id: rpcParams.p_source_record_id,
+          title: rpcParams.p_title,
+          source_url: rpcParams.p_source_url,
+          publication_date: rpcParams.p_publication_date,
         },
       });
     } catch (error) {
