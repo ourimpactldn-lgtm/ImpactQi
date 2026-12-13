@@ -552,7 +552,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
         return { ...fields, indicator_id, geography_id, import_run_id: runId };
       });
 
-      const conflictColumns = "indicator_id,geography_id,period_sortable,sex_id,age_id,category_type_id,category_id";
+      const conflictColumns = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
       await upsertChunks(supabase, "health_statistics", statisticRows, conflictColumns);
       counts.statistics_inserted = statisticRows.length;
 
