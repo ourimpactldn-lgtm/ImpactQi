@@ -183,6 +183,86 @@ async function upsertChunks(client, table, rows, onConflict) {
   }
 }
 
+async function inspectFingertipsSource() {
+  const api = "https://fingertips.phe.org.uk/api/";
+  const [availabilityResponse, areaTypesResponse] = await Promise.all([
+    fetch(new URL("available_data", api)),
+    fetch(new URL("area_types", api)),
+  ]);
+  if (!availabilityResponse.ok || !areaTypesResponse.ok) {
+    throw new Error(`Fingertips catalogue request failed (availability: ${availabilityResponse.status}, area types: ${areaTypesResponse.status}).`);
+  }
+  const availability = await availabilityResponse.json();
+  const areaTypesRaw = await areaTypesResponse.json();
+  const areaTypes = Array.isArray(areaTypesRaw) ? areaTypesRaw : Object.values(areaTypesRaw || {});
+  if (!Array.isArray(availability) || !availability.length) throw new Error("Fingertips returned no available-data mappings.");
+
+  const sample = availability.find((item) =>
+    Number.isInteger(Number(item?.IndicatorId)) && Number.isInteger(Number(item?.AreaTypeId))
+  );
+  if (!sample) throw new Error("No usable indicator/geography pair was returned.");
+
+  const indicatorId = Number(sample.IndicatorId);
+  const childAreaTypeId = Number(sample.AreaTypeId);
+  const dataUrl = new URL("all_data/csv/by_indicator_id", api);
+  dataUrl.searchParams.set("indicator_ids", String(indicatorId));
+  dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
+  dataUrl.searchParams.set("parent_area_type_id", "15");
+  dataUrl.searchParams.set("include_sortable_time_periods", "yes");
+
+  const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
+  if (!dataResponse.ok) throw new Error(`Fingertips sample data request failed with HTTP ${dataResponse.status}.`);
+  const csv = await dataResponse.text();
+
+  function firstCsvRecord(source) {
+    const fields = [];
+    let field = "";
+    let quoted = false;
+    for (let i = 0; i < source.length; i += 1) {
+      const ch = source[i];
+      if (ch === '"') {
+        if (quoted && source[i + 1] === '"') { field += '"'; i += 1; }
+        else quoted = !quoted;
+      } else if (ch === "," && !quoted) {
+        fields.push(field); field = "";
+      } else if ((ch === "\\n" || ch === "\\r") && !quoted) {
+        if (ch === "\\r" && source[i + 1] === "\\n") i += 1;
+        fields.push(field);
+        return fields;
+      } else field += ch;
+    }
+    fields.push(field);
+    return fields;
+  }
+
+  const newline = csv.indexOf("\\n");
+  const header = firstCsvRecord(csv);
+  const firstRow = newline >= 0 ? firstCsvRecord(csv.slice(newline + 1)) : [];
+  const mapping = availability.filter((item) => Number(item.IndicatorId) === indicatorId);
+  const areaType = areaTypes.find((item) => Number(item.Id) === childAreaTypeId);
+  return {
+    ok: true,
+    diagnostic_only: true,
+    database_changed: false,
+    catalogue: {
+      available_data_mappings: availability.length,
+      unique_indicators_with_data: new Set(availability.map((item) => item.IndicatorId)).size,
+      area_types_returned: areaTypes.length,
+    },
+    sample: {
+      indicator_id: indicatorId,
+      available_area_type_ids: [...new Set(mapping.map((item) => Number(item.AreaTypeId)))],
+      selected_area_type_id: childAreaTypeId,
+      selected_area_type_name: areaType?.Name || null,
+      csv_columns: header,
+      first_data_row: firstRow.length ? firstRow : null,
+      csv_characters: csv.length,
+      csv_preview: csv.slice(0, 1500),
+    },
+    message: "Source connection verified. No Supabase records were written.",
+  };
+}
+
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
   return async function handler(req, res) {
     if (req.method !== "POST") {
@@ -193,6 +273,20 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
     const expectedSecret = process.env.OHID_INGEST_SECRET;
     if (!secretMatches(expectedSecret, getSecret(req.headers))) {
       return res.status(401).json({ ok: false, error: "Unauthorized." });
+    }
+
+    if (req.body?.source_check === true) {
+      try {
+        const result = await inspectFingertipsSource();
+        return res.status(200).json(result);
+      } catch (error) {
+        console.error("OHID source diagnostic failed:", error?.message || "Unknown error");
+        return res.status(502).json({
+          ok: false,
+          diagnostic_only: true,
+          error: String(error?.message || "Fingertips source request failed.").slice(0, 1000),
+        });
+      }
     }
 
     let payload;
