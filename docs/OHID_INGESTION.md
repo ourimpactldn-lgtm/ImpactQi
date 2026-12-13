@@ -14,6 +14,16 @@ Required Vercel environment variables:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `OHID_INGEST_SECRET` (a new long random secret, separate from `RESEARCH_INGEST_SECRET`)
 
+## Read-only source diagnostic
+
+Before importing records, the existing endpoint can verify that Vercel can reach Fingertips and inspect one real CSV response. Send:
+
+```json
+{ "source_check": true }
+```
+
+Use the same POST URL and bearer authentication shown above. The response reports the available-data mapping count, a sample indicator/geography pair, the CSV column names, and a sample row. This diagnostic does not write to Supabase.
+
 ## Request contract
 
 Send JSON with up to 1,000 records in each array per request:
