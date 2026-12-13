@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateOhidPayload, createOhidIngestHandler } from "../api/ohid-ingest.js";
+import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv } from "../api/ohid-ingest.js";
 
 function responseMock() {
   return {
@@ -80,4 +80,13 @@ test("only accepts POST requests", async () => {
   const res = responseMock();
   await handler({ method: "GET", headers: {} }, res);
   assert.equal(res.statusCode, 405);
+});
+
+
+test("parses Fingertips CSV including quoted commas and escaped quotes", () => {
+  const csv = 'Name,Value,Note\\r\\n"Rate, all causes",12.5,"He said ""yes"""\\r\\n';
+  assert.deepEqual(parseFingertipsCsv(csv), [
+    ["Name", "Value", "Note"],
+    ["Rate, all causes", "12.5", 'He said "yes"'],
+  ]);
 });
