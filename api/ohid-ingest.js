@@ -225,8 +225,8 @@ async function inspectFingertipsSource() {
         else quoted = !quoted;
       } else if (ch === "," && !quoted) {
         fields.push(field); field = "";
-      } else if ((ch === "\\n" || ch === "\\r") && !quoted) {
-        if (ch === "\\r" && source[i + 1] === "\\n") i += 1;
+      } else if ((ch === "\n" || ch === "\r") && !quoted) {
+        if (ch === "\r" && source[i + 1] === "\n") i += 1;
         fields.push(field);
         return fields;
       } else field += ch;
@@ -235,7 +235,7 @@ async function inspectFingertipsSource() {
     return fields;
   }
 
-  const newline = csv.indexOf("\\n");
+  const newline = csv.indexOf("\n");
   const header = firstCsvRecord(csv);
   const firstRow = newline >= 0 ? firstCsvRecord(csv.slice(newline + 1)) : [];
   const mapping = availability.filter((item) => Number(item.IndicatorId) === indicatorId);
