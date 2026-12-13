@@ -84,7 +84,7 @@ test("only accepts POST requests", async () => {
 
 
 test("parses Fingertips CSV including quoted commas and escaped quotes", () => {
-  const csv = 'Name,Value,Note\\r\\n"Rate, all causes",12.5,"He said ""yes"""\\r\\n';
+  const csv = 'Name,Value,Note\r\n"Rate, all causes",12.5,"He said ""yes"""\r\n';
   assert.deepEqual(parseFingertipsCsv(csv), [
     ["Name", "Value", "Note"],
     ["Rate, all causes", "12.5", 'He said "yes"'],
