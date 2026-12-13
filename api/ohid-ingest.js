@@ -3,7 +3,6 @@ import { timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 const MAX_ITEMS_PER_BATCH = 1000;
-const MAX_BATCHES = 100;
 
 export class OhidValidationError extends Error {}
 
