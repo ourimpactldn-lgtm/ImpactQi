@@ -24,6 +24,22 @@ Before importing records, the existing endpoint can verify that Vercel can reach
 
 Use the same POST URL and bearer authentication shown above. The response reports the available-data mapping count, a sample indicator/geography pair, the CSV column names, and a sample row. This diagnostic does not write to Supabase.
 
+## Read-only indicator preview
+
+To inspect one real indicator/geography combination before importing it, send:
+
+```json
+{
+  "action": "preview_indicator",
+  "indicator_id": 108,
+  "child_area_type_id": 502
+}
+```
+
+The endpoint verifies that the combination exists in Fingertips, downloads its CSV, parses the 27-column structure, and reports observation counts, unique geographies, periods, and sample rows. It does not write to Supabase.
+
+The health-statistics natural key includes both source dimension IDs and their text labels. This is necessary because Fingertips CSV exports provide labels such as Sex and Age but do not provide the corresponding dimension IDs in each observation row.
+
 ## Request contract
 
 Send JSON with up to 1,000 records in each array per request:
