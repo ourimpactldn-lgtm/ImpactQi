@@ -90,3 +90,56 @@ test("parses Fingertips CSV including quoted commas and escaped quotes", () => {
     ["Rate, all causes", "12.5", 'He said "yes"'],
   ]);
 });
+
+
+test("indicator import dry run transforms Fingertips CSV without writing to Supabase", async () => {
+  const originalSecret = process.env.OHID_INGEST_SECRET;
+  const originalFetch = globalThis.fetch;
+  process.env.OHID_INGEST_SECRET = "test-secret";
+  const headers = [
+    "Indicator ID","Indicator Name","Parent Code","Parent Name","Area Code","Area Name","Area Type",
+    "Sex","Age","Category Type","Category","Time period","Value","Lower CI 95.0 limit",
+    "Upper CI 95.0 limit","Lower CI 99.8 limit","Upper CI 99.8 limit","Count","Denominator",
+    "Value note","Recent Trend","Compared to England value or percentiles","Compared to percentiles",
+    "Time period Sortable","New data","Compared to goal","Time period range"
+  ];
+  const csv = [
+    headers.join(","),
+    ["108","Example indicator","E92000001","England","E92000001","England","England","Male","<75 yrs","","","2001","577.2","570","584","565","589","100","20000","","","","","2001","","",""].join(","),
+    ["108","Example indicator","E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","<75 yrs","","","2001","355.4","350","360","345","365","50","10000","","","","","2001","","",""].join(","),
+  ].join("\r\n");
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.includes("available_data")) {
+      return { ok: true, json: async () => [{ IndicatorId: 108, AreaTypeId: 502 }] };
+    }
+    if (value.includes("area_types")) {
+      return { ok: true, json: async () => [
+        { Id: 15, Name: "England" },
+        { Id: 502, Name: "Upper tier local authorities (post 4/23)" }
+      ] };
+    }
+    return { ok: true, text: async () => csv };
+  };
+  let clientRequested = false;
+  const handler = createOhidIngestHandler({ getClient: () => { clientRequested = true; return null; } });
+  const res = responseMock();
+  try {
+    await handler({
+      method: "POST",
+      headers: { authorization: "Bearer test-secret" },
+      body: { action: "import_indicator", indicator_id: 108, child_area_type_id: 502 }
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.dry_run, true);
+    assert.equal(res.body.database_changed, false);
+    assert.equal(res.body.statistics_seen, 2);
+    assert.equal(res.body.statistics_inserted, 2);
+    assert.equal(res.body.geographies_seen, 2);
+    assert.equal(clientRequested, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalSecret === undefined) delete process.env.OHID_INGEST_SECRET;
+    else process.env.OHID_INGEST_SECRET = originalSecret;
+  }
+});
