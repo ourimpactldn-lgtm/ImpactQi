@@ -1,0 +1,327 @@
+/* global Buffer, process */
+import { timingSafeEqual } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+
+const MAX_ITEMS_PER_BATCH = 1000;
+const MAX_BATCHES = 100;
+
+export class OhidValidationError extends Error {}
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function optionalText(value, field, max = 2000) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value !== "string") throw new OhidValidationError(`${field} must be text.`);
+  const result = value.trim();
+  if (result.length > max) throw new OhidValidationError(`${field} exceeds ${max} characters.`);
+  return result || null;
+}
+
+function optionalNumber(value, field) {
+  if (value === undefined || value === null || value === "") return null;
+  const result = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(result)) throw new OhidValidationError(`${field} must be a finite number.`);
+  return result;
+}
+
+function optionalInteger(value, field) {
+  const result = optionalNumber(value, field);
+  if (result === null) return null;
+  if (!Number.isSafeInteger(result)) throw new OhidValidationError(`${field} must be an integer.`);
+  return result;
+}
+
+function jsonObject(value, field) {
+  if (value === undefined || value === null) return {};
+  if (!isObject(value)) throw new OhidValidationError(`${field} must be a JSON object.`);
+  return value;
+}
+
+function requiredText(value, field, max = 2000) {
+  const result = optionalText(value, field, max);
+  if (!result) throw new OhidValidationError(`${field} is required.`);
+  return result;
+}
+
+function validateArray(value, field) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new OhidValidationError(`${field} must be an array.`);
+  if (value.length > MAX_ITEMS_PER_BATCH) {
+    throw new OhidValidationError(`${field} may contain at most ${MAX_ITEMS_PER_BATCH} records per request.`);
+  }
+  return value;
+}
+
+export function validateOhidPayload(body) {
+  if (!isObject(body)) throw new OhidValidationError("Request body must be a JSON object.");
+
+  const indicators = validateArray(body.indicators, "indicators").map((row, index) => {
+    if (!isObject(row)) throw new OhidValidationError(`indicators[${index}] must be an object.`);
+    return {
+      ohid_indicator_id: optionalInteger(row.ohid_indicator_id ?? row.Id, "ohid_indicator_id"),
+      indicator_name: requiredText(row.indicator_name ?? row.IndicatorName ?? row.Name, "indicator_name", 1000),
+      indicator_definition: optionalText(row.indicator_definition ?? row.Definition, "indicator_definition", 10000),
+      indicator_rationale: optionalText(row.indicator_rationale ?? row.Rationale, "indicator_rationale", 10000),
+      profile_id: optionalInteger(row.profile_id ?? row.ProfileId, "profile_id"),
+      profile_name: optionalText(row.profile_name ?? row.ProfileName, "profile_name", 1000),
+      domain_id: optionalInteger(row.domain_id ?? row.DomainId, "domain_id"),
+      domain_name: optionalText(row.domain_name ?? row.DomainName, "domain_name", 1000),
+      indicator_polarity: optionalText(row.indicator_polarity ?? row.Polarity, "indicator_polarity", 100),
+      unit_label: optionalText(row.unit_label ?? row.Unit, "unit_label", 255),
+      numerator_definition: optionalText(row.numerator_definition ?? row.Numerator, "numerator_definition", 5000),
+      denominator_definition: optionalText(row.denominator_definition ?? row.Denominator, "denominator_definition", 5000),
+      source_name: "OHID Fingertips",
+      source_url: optionalText(row.source_url, "source_url", 2048),
+      source_updated_at: optionalText(row.source_updated_at, "source_updated_at", 64),
+      metadata: jsonObject(row.metadata, "indicator metadata"),
+    };
+  });
+
+  for (const row of indicators) {
+    if (row.ohid_indicator_id === null) throw new OhidValidationError("Every indicator needs ohid_indicator_id.");
+  }
+
+  const geographies = validateArray(body.geographies, "geographies").map((row, index) => {
+    if (!isObject(row)) throw new OhidValidationError(`geographies[${index}] must be an object.`);
+    return {
+      area_code: requiredText(row.area_code ?? row.AreaCode, "area_code", 100),
+      area_name: requiredText(row.area_name ?? row.AreaName ?? row.Name, "area_name", 500),
+      area_type_id: optionalInteger(row.area_type_id ?? row.AreaTypeId, "area_type_id"),
+      area_type_name: optionalText(row.area_type_name ?? row.AreaType, "area_type_name", 255),
+      parent_area_code: optionalText(row.parent_area_code ?? row.ParentAreaCode, "parent_area_code", 100),
+      parent_area_name: optionalText(row.parent_area_name ?? row.ParentAreaName, "parent_area_name", 500),
+      country: optionalText(row.country, "country", 100) || "England",
+      geography_generation: optionalText(row.geography_generation, "geography_generation", 100),
+      metadata: jsonObject(row.metadata, "geography metadata"),
+    };
+  });
+
+  const statistics = validateArray(body.statistics, "statistics").map((row, index) => {
+    if (!isObject(row)) throw new OhidValidationError(`statistics[${index}] must be an object.`);
+    const indicatorId = optionalInteger(row.ohid_indicator_id ?? row.IndicatorId, "statistics.ohid_indicator_id");
+    const areaCode = requiredText(row.area_code ?? row.AreaCode, "statistics.area_code", 100);
+    if (indicatorId === null) throw new OhidValidationError("Every statistic needs ohid_indicator_id.");
+    return {
+      ohid_indicator_id: indicatorId,
+      area_code: areaCode,
+      period: optionalText(row.period ?? row.Timeperiod, "period", 100),
+      period_sortable: optionalInteger(row.period_sortable ?? row.TimeperiodSortable, "period_sortable"),
+      sex_id: optionalInteger(row.sex_id ?? row.SexId, "sex_id"),
+      sex: optionalText(row.sex ?? row.Sex, "sex", 100),
+      age_id: optionalInteger(row.age_id ?? row.AgeId, "age_id"),
+      age_group: optionalText(row.age_group ?? row.Age, "age_group", 100),
+      category_type_id: optionalInteger(row.category_type_id ?? row.CategoryTypeId, "category_type_id"),
+      category_type: optionalText(row.category_type ?? row.CategoryType, "category_type", 255),
+      category_id: optionalInteger(row.category_id ?? row.CategoryId, "category_id"),
+      category: optionalText(row.category ?? row.Category, "category", 500),
+      value: optionalNumber(row.value ?? row.Value, "value"),
+      count: optionalNumber(row.count ?? row.Count, "count"),
+      denominator: optionalNumber(row.denominator ?? row.Denominator, "denominator"),
+      lower_ci_95: optionalNumber(row.lower_ci_95 ?? row.LowerCI95, "lower_ci_95"),
+      upper_ci_95: optionalNumber(row.upper_ci_95 ?? row.UpperCI95, "upper_ci_95"),
+      lower_ci_99: optionalNumber(row.lower_ci_99 ?? row.LowerCI99, "lower_ci_99"),
+      upper_ci_99: optionalNumber(row.upper_ci_99 ?? row.UpperCI99, "upper_ci_99"),
+      compared_to_england: optionalText(row.compared_to_england ?? row.ComparedToEngland, "compared_to_england", 100),
+      benchmark_value: optionalNumber(row.benchmark_value ?? row.Benchmark, "benchmark_value"),
+      value_note: optionalText(row.value_note ?? row.ValueNote, "value_note", 1000),
+      is_suppressed: row.is_suppressed === true || row.IsSuppressed === true,
+      source_updated_at: optionalText(row.source_updated_at, "source_updated_at", 64),
+      raw_data: jsonObject(row.raw_data ?? row, "raw_data"),
+    };
+  });
+
+  if (!indicators.length && !geographies.length && !statistics.length) {
+    throw new OhidValidationError("Provide at least one indicator, geography or statistic.");
+  }
+
+  const scope = optionalText(body.scope, "scope", 100) || "england";
+  if (scope !== "england") throw new OhidValidationError("This ingestion endpoint is restricted to England scope.");
+
+  return {
+    indicators,
+    geographies,
+    statistics,
+    scope,
+    importType: optionalText(body.import_type, "import_type", 100) || "statistics",
+    requestParameters: jsonObject(body.request_parameters, "request_parameters"),
+    metadata: jsonObject(body.metadata, "metadata"),
+    dryRun: body.dry_run === true,
+  };
+}
+
+function secretMatches(expected, provided) {
+  if (typeof expected !== "string" || !expected || typeof provided !== "string") return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function getSecret(headers = {}) {
+  const auth = headers.authorization || headers.Authorization || "";
+  if (typeof auth === "string" && auth.startsWith("Bearer ")) return auth.slice(7).trim();
+  return headers["x-ingest-secret"] || headers["x-ohid-ingest-secret"] || "";
+}
+
+function getSupabaseClient() {
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+}
+
+function chunks(items, size = 500) {
+  const result = [];
+  for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size));
+  return result;
+}
+
+async function upsertChunks(client, table, rows, onConflict) {
+  for (const batch of chunks(rows)) {
+    const { error } = await client.from(table).upsert(batch, { onConflict, ignoreDuplicates: false });
+    if (error) throw new Error(`${table}: ${error.message || "upsert failed"}`);
+  }
+}
+
+export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
+  return async function handler(req, res) {
+    if (req.method !== "POST") {
+      res.setHeader?.("Allow", "POST");
+      return res.status(405).json({ ok: false, error: "Method not allowed." });
+    }
+
+    const expectedSecret = process.env.OHID_INGEST_SECRET;
+    if (!secretMatches(expectedSecret, getSecret(req.headers))) {
+      return res.status(401).json({ ok: false, error: "Unauthorized." });
+    }
+
+    let payload;
+    try {
+      payload = validateOhidPayload(req.body);
+    } catch (error) {
+      if (error instanceof OhidValidationError) {
+        return res.status(400).json({ ok: false, error: error.message });
+      }
+      return res.status(400).json({ ok: false, error: "Invalid request body." });
+    }
+
+    if (payload.dryRun) {
+      return res.status(200).json({
+        ok: true,
+        dry_run: true,
+        counts: {
+          indicators: payload.indicators.length,
+          geographies: payload.geographies.length,
+          statistics: payload.statistics.length,
+        },
+        message: "Payload validated; no database records were changed.",
+      });
+    }
+
+    const supabase = getClient();
+    if (!supabase) {
+      return res.status(500).json({ ok: false, error: "Server database configuration is incomplete." });
+    }
+
+    let runId = null;
+    const counts = {
+      indicators_seen: payload.indicators.length,
+      indicators_inserted: 0,
+      geographies_seen: payload.geographies.length,
+      geographies_inserted: 0,
+      statistics_seen: payload.statistics.length,
+      statistics_inserted: 0,
+      statistics_updated: 0,
+      statistics_skipped: 0,
+      error_count: 0,
+    };
+
+    try {
+      const { data: run, error: runError } = await supabase
+        .from("data_import_runs")
+        .insert({
+          source_name: "OHID Fingertips",
+          source_system: "ohid_fingertips",
+          import_type: payload.importType,
+          scope: payload.scope,
+          status: "running",
+          request_parameters: payload.requestParameters,
+          metadata: payload.metadata,
+        })
+        .select("id")
+        .single();
+      if (runError || !run?.id) throw new Error(runError?.message || "Could not create import audit record.");
+      runId = run.id;
+
+      await upsertChunks(supabase, "health_indicators", payload.indicators, "ohid_indicator_id");
+      counts.indicators_inserted = payload.indicators.length;
+
+      await upsertChunks(supabase, "health_geographies", payload.geographies, "area_code");
+      counts.geographies_inserted = payload.geographies.length;
+
+      const indicatorIds = [...new Set(payload.statistics.map((row) => row.ohid_indicator_id))];
+      const areaCodes = [...new Set(payload.statistics.map((row) => row.area_code))];
+      const indicatorMap = new Map();
+      const geographyMap = new Map();
+
+      for (const batch of chunks(indicatorIds)) {
+        const { data, error } = await supabase
+          .from("health_indicators")
+          .select("id,ohid_indicator_id")
+          .in("ohid_indicator_id", batch);
+        if (error) throw new Error(`Could not resolve indicators: ${error.message}`);
+        for (const row of data || []) indicatorMap.set(row.ohid_indicator_id, row.id);
+      }
+
+      for (const batch of chunks(areaCodes)) {
+        const { data, error } = await supabase
+          .from("health_geographies")
+          .select("id,area_code")
+          .in("area_code", batch);
+        if (error) throw new Error(`Could not resolve geographies: ${error.message}`);
+        for (const row of data || []) geographyMap.set(row.area_code, row.id);
+      }
+
+      const statisticRows = payload.statistics.map((row) => {
+        const indicator_id = indicatorMap.get(row.ohid_indicator_id);
+        const geography_id = geographyMap.get(row.area_code);
+        if (!indicator_id) throw new Error(`Unknown OHID indicator ID: ${row.ohid_indicator_id}`);
+        if (!geography_id) throw new Error(`Unknown geography area code: ${row.area_code}`);
+        const { ohid_indicator_id, area_code, ...fields } = row;
+        return { ...fields, indicator_id, geography_id, import_run_id: runId };
+      });
+
+      const conflictColumns = "indicator_id,geography_id,period_sortable,sex_id,age_id,category_type_id,category_id";
+      await upsertChunks(supabase, "health_statistics", statisticRows, conflictColumns);
+      counts.statistics_inserted = statisticRows.length;
+
+      const { error: finishError } = await supabase
+        .from("data_import_runs")
+        .update({ ...counts, status: "succeeded", completed_at: new Date().toISOString() })
+        .eq("id", runId);
+      if (finishError) throw new Error(`Could not complete import audit record: ${finishError.message}`);
+
+      return res.status(200).json({ ok: true, run_id: runId, status: "succeeded", counts });
+    } catch (error) {
+      counts.error_count += 1;
+      console.error("OHID ingestion failed:", error?.message || "Unknown error");
+      if (runId) {
+        await supabase.from("data_import_runs").update({
+          ...counts,
+          status: "failed",
+          completed_at: new Date().toISOString(),
+          error_details: [{ message: String(error?.message || "Unknown error").slice(0, 1000) }],
+        }).eq("id", runId);
+      }
+      return res.status(500).json({
+        ok: false,
+        status: "failed",
+        run_id: runId,
+        error: "OHID data could not be saved. Check the import audit record.",
+      });
+    }
+  };
+}
+
+export default createOhidIngestHandler();
