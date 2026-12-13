@@ -263,6 +263,153 @@ async function inspectFingertipsSource() {
   };
 }
 
+
+export function parseFingertipsCsv(source) {
+  if (typeof source !== "string") throw new TypeError("CSV source must be text.");
+  const rows = [];
+  let row = [];
+  let field = "";
+  let quoted = false;
+
+  for (let i = 0; i < source.length; i += 1) {
+    const character = source[i];
+
+    if (character === '"') {
+      if (quoted && source[i + 1] === '"') {
+        field += '"';
+        i += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === "," && !quoted) {
+      row.push(field);
+      field = "";
+    } else if ((character === "\n" || character === "\r") && !quoted) {
+      if (character === "\r" && source[i + 1] === "\n") i += 1;
+      row.push(field);
+      if (row.some((value) => value !== "")) rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += character;
+    }
+  }
+
+  if (field !== "" || row.length) {
+    row.push(field);
+    if (row.some((value) => value !== "")) rows.push(row);
+  }
+
+  if (rows.length) rows[0][0] = rows[0][0].replace(/^\uFEFF/, "");
+  return rows;
+}
+
+function csvNumber(value) {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const parsed = Number(String(value).replace(/,/g, "").trim());
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
+  if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0) {
+    throw new OhidValidationError("indicator_id must be a positive integer.");
+  }
+  if (!Number.isSafeInteger(childAreaTypeId) || childAreaTypeId <= 0) {
+    throw new OhidValidationError("child_area_type_id must be a positive integer.");
+  }
+
+  const api = "https://fingertips.phe.org.uk/api/";
+  const [availabilityResponse, areaTypesResponse] = await Promise.all([
+    fetch(new URL("available_data", api)),
+    fetch(new URL("area_types", api)),
+  ]);
+  if (!availabilityResponse.ok || !areaTypesResponse.ok) {
+    throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
+  }
+
+  const availability = await availabilityResponse.json();
+  const areaTypesRaw = await areaTypesResponse.json();
+  const areaTypes = Array.isArray(areaTypesRaw) ? areaTypesRaw : Object.values(areaTypesRaw || {});
+  const validMapping = availability.find((item) =>
+    Number(item?.IndicatorId) === indicatorId && Number(item?.AreaTypeId) === childAreaTypeId
+  );
+  if (!validMapping) {
+    throw new OhidValidationError(
+      `Indicator ${indicatorId} does not have data for area type ${childAreaTypeId}.`
+    );
+  }
+
+  const dataUrl = new URL("all_data/csv/by_indicator_id", api);
+  dataUrl.searchParams.set("indicator_ids", String(indicatorId));
+  dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
+  dataUrl.searchParams.set("parent_area_type_id", "15");
+  dataUrl.searchParams.set("include_sortable_time_periods", "yes");
+
+  const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
+  if (!dataResponse.ok) {
+    throw new Error(`Fingertips data request failed with HTTP ${dataResponse.status}.`);
+  }
+
+  const csv = await dataResponse.text();
+  const rows = parseFingertipsCsv(csv);
+  if (rows.length < 2) throw new Error("Fingertips returned no statistical observations for this mapping.");
+
+  const headers = rows[0].map((value) => value.trim());
+  const column = Object.fromEntries(headers.map((name, index) => [name, index]));
+  const requiredColumns = ["Indicator ID", "Indicator Name", "Area Code", "Area Name", "Area Type", "Time period", "Value"];
+  const missing = requiredColumns.filter((name) => column[name] === undefined);
+  if (missing.length) throw new Error(`Fingertips CSV is missing required columns: ${missing.join(", ")}.`);
+
+  const observations = rows.slice(1).filter((values) => values.some((value) => value !== ""));
+  const areaCodes = new Set();
+  const periods = new Set();
+  let rowsWithAreaCode = 0;
+  for (const values of observations) {
+    const code = values[column["Area Code"]] || "";
+    if (code) {
+      rowsWithAreaCode += 1;
+      areaCodes.add(code);
+    }
+    const period = values[column["Time period"]] || "";
+    if (period) periods.add(period);
+  }
+
+  const areaType = areaTypes.find((item) => Number(item.Id) === childAreaTypeId);
+  const sample = observations.slice(0, 5).map((values) => Object.fromEntries([
+    ["indicator_id", csvNumber(values[column["Indicator ID"]])],
+    ["indicator_name", values[column["Indicator Name"]] || null],
+    ["area_code", values[column["Area Code"]] || null],
+    ["area_name", values[column["Area Name"]] || null],
+    ["area_type", values[column["Area Type"]] || null],
+    ["sex", values[column["Sex"]] || null],
+    ["age", values[column["Age"]] || null],
+    ["category_type", values[column["Category Type"]] || null],
+    ["category", values[column["Category"]] || null],
+    ["period", values[column["Time period"]] || null],
+    ["value", csvNumber(values[column["Value"]])],
+    ["count", csvNumber(values[column["Count"]])],
+    ["denominator", csvNumber(values[column["Denominator"]])],
+  ]));
+
+  return {
+    ok: true,
+    diagnostic_only: true,
+    database_changed: false,
+    indicator_id: indicatorId,
+    child_area_type_id: childAreaTypeId,
+    child_area_type_name: areaType?.Name || null,
+    parent_area_type_id: 15,
+    csv_characters: csv.length,
+    observation_rows: observations.length,
+    rows_with_area_code: rowsWithAreaCode,
+    unique_geographies: areaCodes.size,
+    unique_periods: periods.size,
+    csv_columns: headers,
+    sample,
+    message: "Indicator-specific data preview complete. No Supabase records were written.",
+  };
+}
+
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
   return async function handler(req, res) {
     if (req.method !== "POST") {
@@ -285,6 +432,26 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
           ok: false,
           diagnostic_only: true,
           error: String(error?.message || "Fingertips source request failed.").slice(0, 1000),
+        });
+      }
+    }
+
+    if (req.body?.action === "preview_indicator") {
+      try {
+        const result = await previewFingertipsIndicator(
+          Number(req.body.indicator_id),
+          Number(req.body.child_area_type_id)
+        );
+        return res.status(200).json(result);
+      } catch (error) {
+        if (error instanceof OhidValidationError) {
+          return res.status(400).json({ ok: false, diagnostic_only: true, error: error.message });
+        }
+        console.error("OHID indicator preview failed:", error?.message || "Unknown error");
+        return res.status(502).json({
+          ok: false,
+          diagnostic_only: true,
+          error: String(error?.message || "Fingertips indicator preview failed.").slice(0, 1000),
         });
       }
     }
