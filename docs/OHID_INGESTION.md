@@ -93,3 +93,31 @@ Fingertips data endpoints may return CSV or JSON depending on the operation. Con
 - Keep suppressed or unavailable values distinct from numeric zero.
 - Store the source update timestamp when supplied.
 - The audit table records run status and record counts.
+
+
+## Indicator import (guarded)
+
+The `import_indicator` action fetches one validated indicator/geography CSV directly from Fingertips, maps the source columns into the health tables, deduplicates repeated observations, and writes an audit record.
+
+First run it in dry-run mode (the default):
+
+```json
+{
+  "action": "import_indicator",
+  "indicator_id": 108,
+  "child_area_type_id": 502
+}
+```
+
+The dry run reports the rows and geographies it would process and does not connect to Supabase. Only after reviewing that output should a real import be explicitly enabled:
+
+```json
+{
+  "action": "import_indicator",
+  "indicator_id": 108,
+  "child_area_type_id": 502,
+  "confirm_import": true
+}
+```
+
+The real import writes one indicator, its geographies, and its deduplicated statistics, and records the run in `data_import_runs`. The service-role key remains server-side. This action is deliberately limited to one indicator and one geography type per request; it is not an all-England bulk import.
