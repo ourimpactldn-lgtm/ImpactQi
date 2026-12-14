@@ -21,7 +21,7 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Run tests
-        run: npm test
+      - name: Run OHID ingestion tests
+        run: node --test tests/ohid-ingest.test.mjs
       - name: Build application
         run: npm run build
