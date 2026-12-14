@@ -67,19 +67,24 @@ async function getProgress(supabase) {
 
 async function main() {
   const supabase = await loadEnvironment();
+  const singleMappingTest = process.argv.includes("--once");
   console.log("Connected to Supabase. Existing health statistics will be retained.");
-  console.log("Returning previously failed mappings to the pending queue...");
-  const { data: resetRows, error: resetError } = await supabase.from("ohid_import_mappings")
-    .update({
-      status: "pending",
-      lease_expires_at: null,
-      last_error: null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("status", "failed")
-    .select("id");
-  if (resetError) throw new Error("Could not queue failed mappings: " + resetError.message);
-  console.log("Failed mappings queued:", resetRows?.length || 0);
+  if (singleMappingTest) {
+    console.log("Single-mapping test mode: failed mappings will NOT be reset.");
+  } else {
+    console.log("Returning previously failed mappings to the pending queue...");
+    const { data: resetRows, error: resetError } = await supabase.from("ohid_import_mappings")
+      .update({
+        status: "pending",
+        lease_expires_at: null,
+        last_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("status", "failed")
+      .select("id");
+    if (resetError) throw new Error("Could not queue failed mappings: " + resetError.message);
+    console.log("Failed mappings queued:", resetRows?.length || 0);
+  }
 
   let completedThisRun = 0;
   let failedThisRun = 0;
@@ -153,6 +158,7 @@ async function main() {
     console.log("QUEUE:", JSON.stringify(progress),
       "| completed this session:", completedThisRun,
       "| failed this session:", failedThisRun);
+    if (singleMappingTest) break;
   }
 
   const finalProgress = await getProgress(supabase);
