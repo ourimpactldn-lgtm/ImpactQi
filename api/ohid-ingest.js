@@ -818,7 +818,7 @@ async function handleHealthStatisticsRead(req, res, getClient) {
       const indicatorId = Number(params.get("indicator_id"));
       const areaCode = (params.get("area_code") || "").trim();
       const limit = Math.min(100, Math.max(1, Number(params.get("limit")) || 50));
-      const offset = Math.min(10000, Math.max(0, Number(params.get("offset")) || 0));
+      const offset = Math.min(1000000, Math.max(0, Number(params.get("offset")) || 0));
       if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0) return fail(400, "A valid OHID indicator_id is required.");
       if (areaCode && !/^[A-Z0-9_-]{2,30}$/i.test(areaCode)) return fail(400, "The geography area_code is invalid.");
 
