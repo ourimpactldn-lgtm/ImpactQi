@@ -75,10 +75,10 @@ test("rejects missing or incorrect ingest secret", async () => {
   }
 });
 
-test("only accepts POST requests", async () => {
+test("rejects unsupported request methods", async () => {
   const handler = createOhidIngestHandler();
   const res = responseMock();
-  await handler({ method: "GET", headers: {} }, res);
+  await handler({ method: "PUT", headers: {} }, res);
   assert.equal(res.statusCode, 405);
 });
 
