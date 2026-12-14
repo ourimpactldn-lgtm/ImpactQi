@@ -304,6 +304,85 @@ export function parseFingertipsCsv(source) {
   return rows;
 }
 
+
+
+export async function* parseFingertipsCsvStream(stream) {
+  const decoder = new TextDecoder();
+  let field = "";
+  let row = [];
+  let quoted = false;
+  let quotePending = false;
+  let skipLineFeed = false;
+  let firstRecord = true;
+
+  function* consume(text) {
+    for (const character of text) {
+      if (skipLineFeed) {
+        skipLineFeed = false;
+        if (character === "\n") continue;
+      }
+      if (quotePending) {
+        if (character === '"') {
+          field += '"';
+          quotePending = false;
+          continue;
+        }
+        quoted = false;
+        quotePending = false;
+      }
+      if (quoted) {
+        if (character === '"') quotePending = true;
+        else field += character;
+        continue;
+      }
+      if (character === '"') {
+        quoted = true;
+        continue;
+      }
+      if (character === ",") {
+        row.push(field);
+        field = "";
+        continue;
+      }
+      if (character === "\r" || character === "\n") {
+        row.push(field);
+        field = "";
+        if (row.some((value) => value !== "")) {
+          if (firstRecord) {
+            row[0] = row[0].replace(/^\uFEFF/, "");
+            firstRecord = false;
+          }
+          yield row;
+        }
+        row = [];
+        if (character === "\r") skipLineFeed = true;
+        continue;
+      }
+      field += character;
+    }
+  }
+
+  for await (const chunk of stream) {
+    const text = typeof chunk === "string"
+      ? chunk
+      : decoder.decode(chunk, { stream: true });
+    yield* consume(text);
+  }
+  yield* consume(decoder.decode());
+  if (quotePending) {
+    quotePending = false;
+    quoted = false;
+  }
+  if (quoted) throw new Error("Fingertips CSV ended inside a quoted field.");
+  if (field !== "" || row.length) {
+    row.push(field);
+    if (row.some((value) => value !== "")) {
+      if (firstRecord) row[0] = row[0].replace(/^\uFEFF/, "");
+      yield row;
+    }
+  }
+}
+
 function csvNumber(value) {
   if (value === undefined || value === null || String(value).trim() === "") return null;
   const parsed = Number(String(value).replace(/,/g, "").trim());
@@ -434,7 +513,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
     Number(item?.IndicatorId) === indicatorId && Number(item?.AreaTypeId) === childAreaTypeId
   );
   if (!validMapping) {
-    throw new OhidValidationError(`Indicator ${indicatorId} does not have data for area type ${childAreaTypeId}.`);
+    throw new OhidValidationError("Indicator " + indicatorId + " does not have data for area type " + childAreaTypeId + ".");
   }
 
   const dataUrl = new URL("all_data/csv/by_indicator_id", api);
@@ -443,34 +522,129 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
   const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
-  if (!dataResponse.ok) throw new Error(`Fingertips data request failed with HTTP ${dataResponse.status}.`);
+  if (!dataResponse.ok) throw new Error("Fingertips data request failed with HTTP " + dataResponse.status + ".");
 
-  const csv = await dataResponse.text();
-  const parsed = parseFingertipsCsv(csv);
-  if (parsed.length < 2) throw new Error("Fingertips returned no statistical observations.");
-  const headers = parsed[0].map((value) => value.trim());
+  const rows = dataResponse.body && dataResponse.body[Symbol.asyncIterator]
+    ? parseFingertipsCsvStream(dataResponse.body)
+    : (async function* () { yield* parseFingertipsCsv(await dataResponse.text()); })();
+  const iterator = rows[Symbol.asyncIterator]();
+  const headerResult = await iterator.next();
+  if (headerResult.done) throw new Error("Fingertips returned an empty CSV response.");
+  const headers = headerResult.value.map((value) => value.trim());
   const col = Object.fromEntries(headers.map((name, index) => [name, index]));
   const required = ["Indicator ID", "Indicator Name", "Area Code", "Area Name", "Area Type", "Time period", "Value"];
   const missing = required.filter((name) => col[name] === undefined);
-  if (missing.length) throw new Error(`Fingertips CSV is missing columns: ${missing.join(", ")}.`);
+  if (missing.length) throw new Error("Fingertips CSV is missing columns: " + missing.join(", ") + ".");
 
+  const firstData = await iterator.next();
+  if (firstData.done) throw new Error("Fingertips returned no statistical observations for this mapping.");
   const get = (row, name) => col[name] === undefined ? "" : (row[col[name]] ?? "").trim();
-  const observations = parsed.slice(1).filter((row) => row.some((value) => value !== ""));
-  const indicatorName = get(observations.find((row) => get(row, "Indicator Name")) || [], "Indicator Name");
-  const geographyMap = new Map();
-  const statisticMap = new Map();
+  const indicatorName = get(firstData.value, "Indicator Name") || ("OHID indicator " + indicatorId);
+  const supabase = getClient();
+  if (!supabase) throw new Error("Server database configuration is incomplete.");
+
+  const counts = {
+    indicators_seen: 1,
+    indicators_inserted: 1,
+    geographies_seen: 0,
+    geographies_inserted: 0,
+    statistics_seen: 0,
+    statistics_inserted: 0,
+    statistics_updated: 0,
+    statistics_skipped: 0,
+    error_count: 0,
+  };
+  let runId = null;
+  let csvBytes = 0;
   let nullValueRows = 0;
   let suppressedRows = 0;
+  const allAreaCodes = new Set();
+  const indicators = [{
+    ohid_indicator_id: indicatorId,
+    indicator_name: indicatorName,
+    source_name: "OHID Fingertips",
+    source_url: "https://fingertips.phe.org.uk/",
+    metadata: {
+      source: "OHID Fingertips",
+      selected_child_area_type_id: childAreaTypeId,
+      selected_child_area_type_name: areaTypes.find((item) => Number(item.Id) === childAreaTypeId)?.Name || null,
+    },
+  }];
 
-  for (const row of observations) {
+  const runInsert = await supabase.from("data_import_runs").insert({
+    source_name: "OHID Fingertips",
+    source_system: "ohid_fingertips",
+    import_type: "indicator_statistics",
+    scope: "england",
+    status: "running",
+    indicators_seen: 1,
+    geographies_seen: 0,
+    statistics_seen: 0,
+    request_parameters: { indicator_id: indicatorId, child_area_type_id: childAreaTypeId, parent_area_type_id: 15 },
+    metadata: { streaming: true, natural_key_upsert: true },
+  }).select("id").single();
+  if (runInsert.error || !runInsert.data?.id) {
+    throw new Error(runInsert.error?.message || "Could not create import audit record.");
+  }
+  runId = runInsert.data.id;
+
+  const pendingRows = [];
+  const flush = async () => {
+    if (!pendingRows.length) return;
+    const geographyMap = new Map();
+    const statisticMap = new Map();
+
+    for (const item of pendingRows) {
+      geographyMap.set(item.geography.area_code, item.geography);
+      const statistic = item.statistic;
+      const naturalKey = JSON.stringify([
+        item.geography.area_code, statistic.period, statistic.period_sortable, statistic.sex,
+        statistic.age_group, statistic.category_type, statistic.category,
+      ]);
+      statisticMap.set(naturalKey, { ...statistic, area_code: item.geography.area_code });
+    }
+
+    const geographies = [...geographyMap.values()];
+    await upsertChunks(supabase, "health_geographies", geographies, "area_code");
+    const geographyIds = new Map();
+    for (const batch of chunks(geographies.map((item) => item.area_code), 500)) {
+      const { data, error } = await supabase.from("health_geographies")
+        .select("id,area_code").in("area_code", batch);
+      if (error) throw new Error("Could not resolve geographies: " + error.message);
+      for (const item of data || []) geographyIds.set(item.area_code, item.id);
+    }
+
+    const statisticRows = [...statisticMap.values()].map(({ area_code, ...statistic }) => {
+      const geography_id = geographyIds.get(area_code);
+      if (!geography_id) throw new Error("Could not resolve geography " + area_code + ".");
+      return {
+        ...statistic,
+        indicator_id: indicatorId,
+        geography_id,
+        import_run_id: runId,
+      };
+    });
+    const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
+    await upsertChunks(supabase, "health_statistics", statisticRows, conflict);
+    counts.geographies_seen += geographies.length;
+    counts.geographies_inserted += geographies.length;
+    counts.statistics_inserted += statisticRows.length;
+    counts.statistics_skipped += pendingRows.length - statisticRows.length;
+    pendingRows.length = 0;
+  };
+
+  const processRow = async (row) => {
+    counts.statistics_seen += 1;
     const areaCode = get(row, "Area Code");
     const areaName = get(row, "Area Name");
-    if (!areaCode || !areaName) continue;
+    if (!areaCode || !areaName) return;
+
+    allAreaCodes.add(areaCode);
     const areaTypeName = get(row, "Area Type") || null;
     const matchedAreaType = areaTypes.find((item) =>
       String(item?.Name || "").trim().toLowerCase() === String(areaTypeName || "").trim().toLowerCase()
     );
-    geographyMap.set(areaCode, {
+    const geography = {
       area_code: areaCode,
       area_name: areaName,
       area_type_id: matchedAreaType ? Number(matchedAreaType.Id) : (areaTypeName === "England" ? 15 : childAreaTypeId),
@@ -480,7 +654,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
       country: "England",
       geography_generation: areaTypeName,
       metadata: { source: "OHID Fingertips", source_area_type: areaTypeName },
-    });
+    };
 
     const value = csvNumber(get(row, "Value"));
     const valueNote = get(row, "Value note") || null;
@@ -488,10 +662,9 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
     if (value === null) nullValueRows += 1;
     if (suppressed) suppressedRows += 1;
     const sortableNumber = csvNumber(get(row, "Time period Sortable"));
-    const periodSortable = Number.isSafeInteger(sortableNumber) ? sortableNumber : null;
     const statistic = {
       period: get(row, "Time period") || null,
-      period_sortable: periodSortable,
+      period_sortable: Number.isSafeInteger(sortableNumber) ? sortableNumber : null,
       sex_id: null,
       sex: get(row, "Sex") || null,
       age_id: null,
@@ -514,107 +687,60 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
       source_updated_at: null,
       raw_data: Object.fromEntries(headers.map((name, index) => [name, row[index] ?? ""])),
     };
-    const naturalKey = JSON.stringify([
-      areaCode, statistic.period, statistic.period_sortable, statistic.sex,
-      statistic.age_group, statistic.category_type, statistic.category,
-    ]);
-    statisticMap.set(naturalKey, { ...statistic, area_code: areaCode });
-  }
-
-  const indicators = [{
-    ohid_indicator_id: indicatorId,
-    indicator_name: indicatorName || `OHID indicator ${indicatorId}`,
-    source_name: "OHID Fingertips",
-    source_url: "https://fingertips.phe.org.uk/",
-    metadata: {
-      source: "OHID Fingertips",
-      selected_child_area_type_id: childAreaTypeId,
-      selected_child_area_type_name: areaTypes.find((item) => Number(item.Id) === childAreaTypeId)?.Name || null,
-    },
-  }];
-  const geographies = [...geographyMap.values()];
-  const statistics = [...statisticMap.values()];
-  const counts = {
-    indicators_seen: 1,
-    indicators_inserted: 1,
-    geographies_seen: geographies.length,
-    geographies_inserted: geographies.length,
-    statistics_seen: observations.length,
-    statistics_inserted: statistics.length,
-    statistics_updated: 0,
-    statistics_skipped: observations.length - statistics.length,
-    error_count: 0,
+    pendingRows.push({ geography, statistic });
+    if (pendingRows.length >= 500) await flush();
   };
-  const preview = {
-    ok: true,
-    dry_run: !confirmImport,
-    database_changed: false,
-    indicator_id: indicatorId,
-    indicator_name: indicators[0].indicator_name,
-    child_area_type_id: childAreaTypeId,
-    csv_characters: csv.length,
-    ...counts,
-    null_value_rows: nullValueRows,
-    suppressed_rows: suppressedRows,
-    sample_rows: statistics.slice(0, 5).map((row) => ({
-      area_code: row.area_code, period: row.period, sex: row.sex,
-      age: row.age_group, value: row.value, count: row.count,
-      denominator: row.denominator, lower_ci_95: row.lower_ci_95,
-      upper_ci_95: row.upper_ci_95,
-    })),
-    message: confirmImport
-      ? "Import completed."
-      : "Import payload prepared and validated. No Supabase records were written.",
-  };
-  if (!confirmImport) return preview;
 
-  const supabase = getClient();
-  if (!supabase) throw new Error("Server database configuration is incomplete.");
-  let runId = null;
   try {
-    const { data: run, error: runError } = await supabase.from("data_import_runs").insert({
-      source_name: "OHID Fingertips",
-      source_system: "ohid_fingertips",
-      import_type: "indicator_statistics",
-      scope: "england",
-      status: "running",
-      indicators_seen: counts.indicators_seen,
-      geographies_seen: counts.geographies_seen,
-      statistics_seen: counts.statistics_seen,
-      request_parameters: { indicator_id: indicatorId, child_area_type_id: childAreaTypeId, parent_area_type_id: 15 },
-      metadata: { csv_characters: csv.length, duplicate_rows_removed: counts.statistics_skipped },
-    }).select("id").single();
-    if (runError || !run?.id) throw new Error(runError?.message || "Could not create import audit record.");
-    runId = run.id;
-
     await upsertChunks(supabase, "health_indicators", indicators, "ohid_indicator_id");
-    await upsertChunks(supabase, "health_geographies", geographies, "area_code");
-    const { data: indicatorRows, error: indicatorError } = await supabase
-      .from("health_indicators").select("id,ohid_indicator_id").eq("ohid_indicator_id", indicatorId);
-    if (indicatorError || !indicatorRows?.[0]?.id) throw new Error(indicatorError?.message || "Could not resolve imported indicator.");
-    const areaCodes = geographies.map((item) => item.area_code);
-    const geographyIds = new Map();
-    for (const batch of chunks(areaCodes, 500)) {
-      const { data, error } = await supabase.from("health_geographies").select("id,area_code").in("area_code", batch);
-      if (error) throw new Error(`Could not resolve geographies: ${error.message}`);
-      for (const item of data || []) geographyIds.set(item.area_code, item.id);
+    await processRow(firstData.value);
+    for (;;) {
+      const next = await iterator.next();
+      if (next.done) break;
+      await processRow(next.value);
     }
-    const statisticRows = statistics.map(({ area_code, ...row }) => {
-      const geography_id = geographyIds.get(area_code);
-      if (!geography_id) throw new Error(`Could not resolve geography ${area_code}.`);
-      return { ...row, indicator_id: indicatorRows[0].id, geography_id, import_run_id: runId };
-    });
-    const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
-    await upsertChunks(supabase, "health_statistics", statisticRows, conflict);
+    await flush();
+    if (!counts.statistics_seen) throw new Error("Fingertips returned no statistical observations for this mapping.");
+
+    counts.geographies_seen = allAreaCodes.size;
     const { error: finishError } = await supabase.from("data_import_runs").update({
-      ...counts, status: "succeeded", completed_at: new Date().toISOString(),
+      ...counts,
+      status: "succeeded",
+      completed_at: new Date().toISOString(),
+      metadata: {
+        streaming: true,
+        csv_bytes: csvBytes,
+        null_value_rows: nullValueRows,
+        suppressed_rows: suppressedRows,
+        statistics_upserted: counts.statistics_inserted,
+        natural_key_upsert: true,
+      },
     }).eq("id", runId);
-    if (finishError) throw new Error(`Could not complete import audit record: ${finishError.message}`);
-    return { ...preview, dry_run: false, database_changed: true, run_id: runId, message: "Indicator data imported successfully." };
+    if (finishError) throw new Error("Could not complete import audit record: " + finishError.message);
+
+    return {
+      ok: true,
+      dry_run: false,
+      database_changed: true,
+      indicator_id: indicatorId,
+      indicator_name: indicatorName,
+      child_area_type_id: childAreaTypeId,
+      csv_bytes: csvBytes,
+      ...counts,
+      null_value_rows: nullValueRows,
+      suppressed_rows: suppressedRows,
+      run_id: runId,
+      message: "Indicator data streamed and upserted successfully.",
+    };
   } catch (error) {
-    if (runId) await supabase.from("data_import_runs").update({
-      ...counts, error_count: 1, status: "failed", completed_at: new Date().toISOString(),
+    counts.error_count += 1;
+    await supabase.from("data_import_runs").update({
+      ...counts,
+      error_count: 1,
+      status: "failed",
+      completed_at: new Date().toISOString(),
       error_details: [{ message: String(error?.message || "Unknown error").slice(0, 1000) }],
+      metadata: { streaming: true, csv_bytes: csvBytes, partial_write_possible: true },
     }).eq("id", runId);
     throw error;
   }
