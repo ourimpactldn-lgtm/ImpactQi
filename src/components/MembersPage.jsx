@@ -592,6 +592,14 @@ export default function MembersPage({ onNavigate }) {
             </form>
 
             <div className="members-resource-grid">
+              <article className="members-resource">
+                <h3>Health Statistics Explorer</h3>
+                <p>Explore population health indicators, local authority comparisons and demographic breakdowns from OHID Fingertips.</p>
+                <button type="button" className="members-secondary" style={{ marginTop: 18 }} onClick={() => window.location.assign("/health-statistics")}>
+                  Open Health Data →
+                </button>
+                <span className="members-status">Active member benefit</span>
+              </article>
               {resources.map((resource) => (
                 <article className="members-resource" key={resource.title}>
                   <h3>{resource.title}</h3>
