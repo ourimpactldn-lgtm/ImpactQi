@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { supabase } from "../lib/supabase";
 
 const panel = {
   background: "rgba(255,255,255,0.045)",
@@ -35,13 +36,29 @@ function displayValue(value, unit) {
 }
 
 async function getJson(url) {
-  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!supabase) throw new Error("Member access is unavailable. Please sign in through the membership page.");
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) throw new Error("Your member session has expired. Please sign in again.");
+  const response = await fetch(url, {
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    cache: "no-store",
+  });
   const payload = await response.json();
+  if (response.status === 401 || response.status === 403) {
+    window.location.replace(`/members?next=${encodeURIComponent("/health-statistics")}`);
+    throw new Error("Active membership is required.");
+  }
   if (!response.ok || !payload.ok) throw new Error(payload.error || "Request failed.");
   return payload;
 }
 
 export default function HealthStatisticsPage() {
+  const [accessStatus, setAccessStatus] = useState("checking");
   const [indicators, setIndicators] = useState([]);
   const [selectedIndicator, setSelectedIndicator] = useState("");
   const [geographySearch, setGeographySearch] = useState("");
@@ -58,6 +75,39 @@ export default function HealthStatisticsPage() {
 
   useEffect(() => {
     let cancelled = false;
+    async function verifyMembership() {
+      if (!supabase) {
+        window.location.replace(`/members?next=${encodeURIComponent("/health-statistics")}`);
+        return;
+      }
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const user = sessionData.session?.user;
+      if (!user) {
+        window.location.replace(`/members?next=${encodeURIComponent("/health-statistics")}`);
+        return;
+      }
+      const { data: profile, error: profileError } = await supabase
+        .from("member_profiles")
+        .select("subscription_status")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (profile?.subscription_status !== "active") {
+        window.location.replace(`/members?next=${encodeURIComponent("/health-statistics")}`);
+        return;
+      }
+      if (!cancelled) setAccessStatus("active");
+    }
+    verifyMembership().catch((err) => {
+      if (!cancelled) setError(err.message || "Could not verify your membership.");
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (accessStatus !== "active") return;
+    let cancelled = false;
     getJson("/api/ohid-ingest?resource=indicators")
       .then((result) => {
         if (cancelled) return;
@@ -68,7 +118,7 @@ export default function HealthStatisticsPage() {
       })
       .catch((err) => { if (!cancelled) setError(err.message); });
     return () => { cancelled = true; };
-  }, []);
+  }, [accessStatus]);
 
   async function searchGeographies(event) {
     event?.preventDefault();
@@ -116,10 +166,23 @@ export default function HealthStatisticsPage() {
   }
 
   useEffect(() => {
-    if (selectedIndicator) loadObservations(0, false);
+    if (accessStatus === "active" && selectedIndicator) loadObservations(0, false);
     // A changed indicator or geography selection intentionally reloads the first page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIndicator, selectedAreaCode]);
+  }, [accessStatus, selectedIndicator, selectedAreaCode]);
+
+  if (accessStatus !== "active") {
+    return (
+      <main style={{ width: "min(900px, calc(100% - 40px))", margin: "0 auto", padding: "150px 0 90px", color: "#F8FAFC" }}>
+        <section style={panel}>
+          <p style={{ color: "#60A5FA", fontWeight: 800, letterSpacing: 1.5, fontSize: 12, textTransform: "uppercase" }}>ImpactQi membership</p>
+          <h1 style={{ fontSize: 32, margin: "10px 0" }}>Verifying member access</h1>
+          <p style={muted}>{error || "Checking your active membership…"}</p>
+          {error && <a href="/members?next=%2Fhealth-statistics" style={{ color: "#93C5FD" }}>Continue to member sign in</a>}
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main style={{ width: "min(1240px, calc(100% - 40px))", margin: "0 auto", padding: "54px 0 90px", color: "#F8FAFC" }}>
