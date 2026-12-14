@@ -48,7 +48,7 @@ To inspect one real indicator/geography combination before importing it, send:
 }
 ```
 
-The endpoint verifies that the combination exists in Fingertips, downloads its CSV, parses the 27-column structure, and reports observation counts, unique geographies, periods, and sample rows. It does not write to Supabase.
+The endpoint verifies that the combination exists in Fingertips, streams its CSV through the 27-column parser, and reports observation counts, unique geographies, periods, and sample rows. It does not write to Supabase.
 
 The health-statistics natural key includes both source dimension IDs and their text labels. This is necessary because Fingertips CSV exports provide labels such as Sex and Age but do not provide the corresponding dimension IDs in each observation row.
 
@@ -109,7 +109,7 @@ Fingertips data endpoints may return CSV or JSON depending on the operation. Con
 
 ## Indicator import (guarded)
 
-The `import_indicator` action fetches one validated indicator/geography CSV directly from Fingertips, maps the source columns into the health tables, deduplicates repeated observations, and writes an audit record.
+The `import_indicator` action fetches one validated indicator/geography CSV directly from Fingertips, streams and parses it incrementally, and upserts observations in bounded batches of 500 rows. It does not buffer the complete CSV in memory.
 
 First run it in dry-run mode (the default):
 
@@ -218,7 +218,7 @@ This resets failed ledger rows to pending. It does not start an import.
 ### Duplicate protection and limits
 
 - The existing `health_statistics_observation_unique` index is retained. It uses `NULLS NOT DISTINCT` across the full natural key, so nullable demographic dimensions cannot create duplicate rows.
-- The importer requests one indicator and one child geography type at a time. It does not use the old five-indicator, approximately 95 MB CSV batch.
+- The importer requests one indicator and one child geography type at a time. It streams the CSV and writes in batches of 500 observations, rather than buffering the old five-indicator, approximately 95 MB response in memory.
 - A mapping interrupted after observations were upserted but before its ledger state is completed may be retried. The natural-key upsert updates those same observations instead of creating duplicates.
 - The old `import_catalogue_batch` offset workflow is retained temporarily for backwards compatibility but must not be used for the national completion run.
 - No national import is scheduled or automatically started. Power Automate must remain off until the one-mapping workflow has been reviewed and its runtime tested.
