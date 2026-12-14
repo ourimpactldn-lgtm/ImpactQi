@@ -5768,7 +5768,6 @@ const mobileNavigationItems = [
   { page: "governance", label: "Governance & Quality" },
   { page: "film", label: "Film Project" },
   { page: "research", label: "Research" },
-  { page: "health-statistics", label: "Health Data" },
   { page: "members", label: "Member Access" },
 ];
 
@@ -6180,9 +6179,6 @@ export default function App() {
           </button>
           <button onClick={() => setActivePage("research")} style={navButtonReset}>
             <span style={navItemStyle("research")}>Research</span>
-          </button>
-          <button onClick={() => setActivePage("health-statistics")} style={navButtonReset}>
-            <span style={navItemStyle("health-statistics")}>Health Data</span>
           </button>
          <button onClick={() => setActivePage("members")} style={navButtonReset}>
            <span style={navItemStyle("members")}>Member Access</span>
