@@ -1249,7 +1249,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
   return async function handler(req, res) {
     let body;
     try {
-      body = body;
+      body = req.body;
     } catch (error) {
       console.error("OHID request body parse failed:", error?.message || "Malformed JSON.");
       return res.status(400).json({ ok: false, error: "Request body is not valid JSON." });
