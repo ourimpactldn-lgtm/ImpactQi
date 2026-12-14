@@ -58,7 +58,7 @@ export default function HealthStatisticsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getJson("/api/health-statistics?resource=indicators")
+    getJson("/api/ohid-ingest?resource=indicators")
       .then((result) => {
         if (cancelled) return;
         setIndicators(result.indicators || []);
@@ -77,7 +77,7 @@ export default function HealthStatisticsPage() {
     setObservations([]);
     try {
       const query = new URLSearchParams({ resource: "geographies", search: geographySearch.trim() });
-      const result = await getJson(`/api/health-statistics?${query.toString()}`);
+      const result = await getJson(`/api/ohid-ingest?${query.toString()}`);
       setGeographies(result.geographies || []);
       if (!result.geographies?.length) setError("No matching geographies found. Try a broader search.");
     } catch (err) {
@@ -101,7 +101,7 @@ export default function HealthStatisticsPage() {
         offset: String(offset),
       });
       if (selectedAreaCode) query.set("area_code", selectedAreaCode);
-      const result = await getJson(`/api/health-statistics?${query.toString()}`);
+      const result = await getJson(`/api/ohid-ingest?${query.toString()}`);
       setIndicator(result.indicator);
       setObservations((current) => append ? [...current, ...(result.observations || [])] : (result.observations || []));
       setTotal(result.total || 0);
