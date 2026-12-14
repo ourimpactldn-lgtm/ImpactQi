@@ -620,6 +620,82 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   }
 }
 
+
+async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getClient) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new OhidValidationError("offset must be a non-negative integer.");
+  }
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) {
+    throw new OhidValidationError("limit must be an integer between 1 and 10.");
+  }
+
+  const response = await fetch("https://fingertips.phe.org.uk/api/available_data");
+  if (!response.ok) throw new Error(`Fingertips catalogue request failed with HTTP ${response.status}.`);
+  const available = await response.json();
+  if (!Array.isArray(available) || !available.length) throw new Error("Fingertips returned no available-data mappings.");
+
+  const unique = new Map();
+  for (const item of available) {
+    const indicatorId = Number(item?.IndicatorId);
+    const areaTypeId = Number(item?.AreaTypeId);
+    if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0 || !Number.isSafeInteger(areaTypeId) || areaTypeId <= 0) continue;
+    unique.set(`${indicatorId}:${areaTypeId}`, { indicator_id: indicatorId, child_area_type_id: areaTypeId });
+  }
+  const mappings = [...unique.values()].sort((a, b) =>
+    a.child_area_type_id - b.child_area_type_id || a.indicator_id - b.indicator_id
+  );
+  if (offset > mappings.length) throw new OhidValidationError("offset is beyond the end of the Fingertips catalogue.");
+
+  const selected = mappings.slice(offset, offset + limit);
+  const results = [];
+  let nextOffset = offset;
+  for (const mapping of selected) {
+    try {
+      const result = await importFingertipsIndicator(
+        mapping.indicator_id, mapping.child_area_type_id, confirmImport, getClient
+      );
+      results.push({
+        ...mapping,
+        ok: true,
+        run_id: result.run_id || null,
+        statistics_seen: result.statistics_seen,
+        statistics_inserted: result.statistics_inserted,
+        statistics_skipped: result.statistics_skipped,
+      });
+      nextOffset += 1;
+    } catch (error) {
+      return {
+        ok: false,
+        dry_run: !confirmImport,
+        database_changed: confirmImport && results.length > 0,
+        catalogue_mappings: mappings.length,
+        offset,
+        next_offset: nextOffset,
+        completed_in_batch: results.length,
+        failed_mapping: mapping,
+        results,
+        error: String(error?.message || "Catalogue mapping import failed.").slice(0, 1000),
+        message: "Batch stopped at the first failed mapping. Resume using next_offset after checking the error.",
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    dry_run: !confirmImport,
+    database_changed: confirmImport,
+    catalogue_mappings: mappings.length,
+    offset,
+    next_offset: nextOffset,
+    completed_in_batch: results.length,
+    done: nextOffset >= mappings.length,
+    results,
+    message: confirmImport
+      ? "Catalogue batch completed. Continue from next_offset until done is true."
+      : "Catalogue batch preview completed. No database records were written.",
+  };
+}
+
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
   return async function handler(req, res) {
     if (req.method !== "POST") {
@@ -642,6 +718,28 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
           ok: false,
           diagnostic_only: true,
           error: String(error?.message || "Fingertips source request failed.").slice(0, 1000),
+        });
+      }
+    }
+
+
+    if (req.body?.action === "import_catalogue_batch") {
+      try {
+        const result = await importFingertipsCatalogueBatch(
+          req.body.offset === undefined ? 0 : Number(req.body.offset),
+          req.body.limit === undefined ? 5 : Number(req.body.limit),
+          req.body.confirm_import === true,
+          getClient
+        );
+        return res.status(result.ok ? 200 : 502).json(result);
+      } catch (error) {
+        if (error instanceof OhidValidationError) {
+          return res.status(400).json({ ok: false, error: error.message });
+        }
+        console.error("OHID catalogue batch failed:", error?.message || "Unknown error");
+        return res.status(502).json({
+          ok: false,
+          error: String(error?.message || "OHID catalogue batch failed.").slice(0, 1000),
         });
       }
     }
