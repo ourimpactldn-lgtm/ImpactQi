@@ -478,6 +478,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   return {
     ok: true,
     diagnostic_only: true,
+    dry_run: true,
     database_changed: false,
     indicator_id: indicatorId,
     child_area_type_id: childAreaTypeId,
@@ -485,6 +486,10 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
     parent_area_type_id: 15,
     streaming: true,
     observation_rows: observationRows,
+    statistics_seen: observationRows,
+    statistics_inserted: rowsWithAreaCode,
+    statistics_skipped: observationRows - rowsWithAreaCode,
+    geographies_seen: areaCodes.size,
     rows_with_area_code: rowsWithAreaCode,
     unique_geographies: areaCodes.size,
     unique_periods: periods.size,
