@@ -838,14 +838,19 @@ async function importNextOhidMapping(confirmImport, getClient) {
       .limit(1)
       .maybeSingle();
     if (error) throw new Error(`Could not inspect next OHID mapping: ${error.message}`);
-    if (!next) return { ok: true, dry_run: true, done: true, progress: await getOhidImportProgress(supabase) };
+    if (!next) {
+      const progress = await getOhidImportProgress(supabase);
+      return { ok: true, dry_run: true, done: progress.remaining === 0, progress };
+    }
     const preview = await previewFingertipsIndicator(next.indicator_id, next.child_area_type_id);
+    const progress = await getOhidImportProgress(supabase);
     return {
       ...preview,
       dry_run: true,
       database_changed: false,
+      done: false,
       mapping_id: next.id,
-      progress: await getOhidImportProgress(supabase),
+      progress,
       message: "Next pending mapping previewed. No database records were written.",
     };
   }
@@ -854,7 +859,17 @@ async function importNextOhidMapping(confirmImport, getClient) {
   if (claimError) throw new Error(`Could not claim the next OHID mapping: ${claimError.message}`);
   const mapping = Array.isArray(claimedRows) ? claimedRows[0] : claimedRows;
   if (!mapping) {
-    return { ok: true, done: true, database_changed: false, progress: await getOhidImportProgress(supabase) };
+    const progress = await getOhidImportProgress(supabase);
+    return {
+      ok: true,
+      done: progress.remaining === 0,
+      waiting: progress.remaining > 0,
+      database_changed: false,
+      progress,
+      message: progress.remaining === 0
+        ? "All OHID mappings have been completed."
+        : "No mapping is currently claimable. Pending, failed, or leased mappings remain.",
+    };
   }
 
   try {
@@ -874,11 +889,15 @@ async function importNextOhidMapping(confirmImport, getClient) {
       updated_at: new Date().toISOString(),
     }).eq("id", mapping.mapping_id);
     if (updateError) throw new Error(`Data was imported, but its progress record could not be completed: ${updateError.message}`);
+    const progress = await getOhidImportProgress(supabase);
     return {
       ...result,
+      done: progress.remaining === 0,
       mapping_id: mapping.mapping_id,
-      progress: await getOhidImportProgress(supabase),
-      message: "One OHID mapping imported. The next invocation will claim the next incomplete mapping.",
+      progress,
+      message: progress.remaining === 0
+        ? "One OHID mapping imported. All mappings are now complete."
+        : "One OHID mapping imported. The next invocation will claim the next incomplete mapping.",
     };
   } catch (error) {
     await supabase.from("ohid_import_mappings").update({
