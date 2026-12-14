@@ -159,7 +159,7 @@ test("catalogue batch preview is resumable and performs no database writes", asy
   const csv = [
     headers.join(","),
     ["108","Example indicator","E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","<75 yrs","","","2001","355.4","350","360","345","365","50","10000","","","","","2001","","",""].join(","),
-  ].join("\\r\\n");
+  ].join("\r\n");
   globalThis.fetch = async (url) => {
     const value = String(url);
     if (value.includes("available_data")) return {
