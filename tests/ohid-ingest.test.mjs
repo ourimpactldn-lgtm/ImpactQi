@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv } from "../api/ohid-ingest.js";
+import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv, normaliseFingertipsMappings } from "../api/ohid-ingest.js";
 
 function responseMock() {
   return {
@@ -247,4 +247,25 @@ test("catalogue batch requests multiple indicators in one CSV download", async (
     globalThis.fetch=originalFetch;
     if(originalSecret===undefined) delete process.env.OHID_INGEST_SECRET; else process.env.OHID_INGEST_SECRET=originalSecret;
   }
+});
+
+
+test("normalises OHID catalogue mappings uniquely and in stable order", () => {
+  const mappings = normaliseFingertipsMappings([
+    { IndicatorId: 9, AreaTypeId: 6 },
+    { IndicatorId: 3, AreaTypeId: 6 },
+    { IndicatorId: 9, AreaTypeId: 6 },
+    { IndicatorId: 3, AreaTypeId: 2 },
+    { IndicatorId: "invalid", AreaTypeId: 2 },
+    { IndicatorId: 4, AreaTypeId: 0 },
+  ]);
+  assert.deepEqual(mappings, [
+    { indicator_id: 3, child_area_type_id: 2, status: "pending" },
+    { indicator_id: 3, child_area_type_id: 6, status: "pending" },
+    { indicator_id: 9, child_area_type_id: 6, status: "pending" },
+  ]);
+});
+
+test("rejects an invalid OHID available_data catalogue", () => {
+  assert.throws(() => normaliseFingertipsMappings(null), /must be an array/);
 });
