@@ -207,12 +207,44 @@ test("catalogue batch rejects unsafe batch sizes", async () => {
     await handler({
       method: "POST",
       headers: { authorization: "Bearer test-secret" },
-      body: { action: "import_catalogue_batch", offset: 0, limit: 11 }
+      body: { action: "import_catalogue_batch", offset: 0, limit: 101 }
     }, res);
     assert.equal(res.statusCode, 400);
-    assert.match(res.body.error, /between 1 and 10/);
+    assert.match(res.body.error, /between 1 and 100/);
   } finally {
     if (originalSecret === undefined) delete process.env.OHID_INGEST_SECRET;
     else process.env.OHID_INGEST_SECRET = originalSecret;
+  }
+});
+
+
+test("catalogue batch requests multiple indicators in one CSV download", async () => {
+  const originalSecret=process.env.OHID_INGEST_SECRET, originalFetch=globalThis.fetch;
+  process.env.OHID_INGEST_SECRET="test-secret";
+  const headers=["Indicator ID","Indicator Name","Parent Code","Parent Name","Area Code","Area Name","Area Type","Sex","Age","Category Type","Category","Time period","Value","Lower CI 95.0 limit","Upper CI 95.0 limit","Lower CI 99.8 limit","Upper CI 99.8 limit","Count","Denominator","Value note","Recent Trend","Compared to England value or percentiles","Compared to percentiles","Time period Sortable","New data","Compared to goal","Time period range"];
+  const row=(id,name,value)=>[String(id),name,"E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","All ages","","","2024",String(value),"1","3","1","3","10","100","","","","","2024","","",""].join(",");
+  const csv=[headers.join(","),row(108,"Indicator 108",2),row(109,"Indicator 109",3)].join("\r\n");
+  let csvRequests=0, requestedUrl="";
+  globalThis.fetch=async url=>{
+    const value=String(url);
+    if(value.includes("available_data")) return {ok:true,json:async()=>[{IndicatorId:108,AreaTypeId:502},{IndicatorId:109,AreaTypeId:502}]};
+    if(value.includes("area_types")) return {ok:true,json:async()=>[{Id:15,Name:"England"},{Id:502,Name:"Upper tier local authorities (post 4/23)"}]};
+    csvRequests++; requestedUrl=value;
+    return {ok:true,text:async()=>csv};
+  };
+  const handler=createOhidIngestHandler({getClient:()=>null}),res=responseMock();
+  try{
+    await handler({method:"POST",headers:{authorization:"Bearer test-secret"},body:{action:"import_catalogue_batch",offset:0,limit:2}},res);
+    assert.equal(res.statusCode,200);
+    assert.equal(csvRequests,1);
+    assert.match(requestedUrl,/indicator_ids=108%2C109/);
+    assert.deepEqual(res.body.indicator_ids,[108,109]);
+    assert.equal(res.body.statistics_inserted,2);
+    assert.equal(res.body.completed_in_batch,2);
+    assert.equal(res.body.done,true);
+    assert.equal(res.body.database_changed,false);
+  }finally{
+    globalThis.fetch=originalFetch;
+    if(originalSecret===undefined) delete process.env.OHID_INGEST_SECRET; else process.env.OHID_INGEST_SECRET=originalSecret;
   }
 });
