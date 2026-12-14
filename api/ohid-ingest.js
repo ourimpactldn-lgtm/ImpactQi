@@ -176,8 +176,8 @@ function chunks(items, size = 500) {
   return result;
 }
 
-async function upsertChunks(client, table, rows, onConflict) {
-  for (const batch of chunks(rows)) {
+async function upsertChunks(client, table, rows, onConflict, batchSize = 500) {
+  for (const batch of chunks(rows, batchSize)) {
     const { error } = await client.from(table).upsert(batch, { onConflict, ignoreDuplicates: false });
     if (error) throw new Error(`${table}: ${error.message || "upsert failed"}`);
   }
@@ -187,7 +187,7 @@ export async function fetchFingertips(url, options = {}) {
   const {
     fetchImpl = fetch,
     maxAttempts = 4,
-    timeoutMs = 120000,
+    timeoutMs = 300000,
     baseDelayMs = 750,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = options;
@@ -653,11 +653,17 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
     statistics_seen: 0,
     request_parameters: { indicator_id: indicatorId, child_area_type_id: childAreaTypeId, parent_area_type_id: 15 },
     metadata: { streaming: true, natural_key_upsert: true },
-  }).select("id").single();
-  if (runInsert.error || !runInsert.data?.id) {
+  }).select("id,started_at").single();
+  if (runInsert.error || !runInsert.data?.id || !runInsert.data?.started_at) {
     throw new Error(runInsert.error?.message || "Could not create import audit record.");
   }
   runId = runInsert.data.id;
+  const runStartedAtMs = Date.parse(runInsert.data.started_at);
+  if (!Number.isFinite(runStartedAtMs)) throw new Error("Database returned an invalid audit start timestamp.");
+  const runStartedMonotonicMs = performance.now();
+  const completedAtFromDatabaseStart = () => new Date(
+    runStartedAtMs + Math.max(0, performance.now() - runStartedMonotonicMs)
+  ).toISOString();
 
   let indicatorUuid = null;
   const pendingRows = [];
@@ -697,7 +703,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
       };
     });
     const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
-    await upsertChunks(supabase, "health_statistics", statisticRows, conflict);
+    await upsertChunks(supabase, "health_statistics", statisticRows, conflict, 100);
     counts.geographies_seen += geographies.length;
     counts.geographies_inserted += geographies.length;
     counts.statistics_inserted += statisticRows.length;
@@ -788,7 +794,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
     const { error: finishError } = await supabase.from("data_import_runs").update({
       ...counts,
       status: "succeeded",
-      completed_at: new Date().toISOString(),
+      completed_at: completedAtFromDatabaseStart(),
       metadata: {
         streaming: true,
         null_value_rows: nullValueRows,
@@ -818,7 +824,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
       ...counts,
       error_count: 1,
       status: "failed",
-      completed_at: new Date().toISOString(),
+      completed_at: completedAtFromDatabaseStart(),
       error_details: [{ message: String(error?.message || "Unknown error").slice(0, 1000) }],
       metadata: { streaming: true, partial_write_possible: true },
     }).eq("id", runId);
