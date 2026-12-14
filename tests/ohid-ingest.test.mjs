@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv, normaliseFingertipsMappings } from "../api/ohid-ingest.js";
+import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv, parseFingertipsCsvStream, normaliseFingertipsMappings } from "../api/ohid-ingest.js";
 
 function responseMock() {
   return {
@@ -268,4 +268,21 @@ test("normalises OHID catalogue mappings uniquely and in stable order", () => {
 
 test("rejects an invalid OHID available_data catalogue", () => {
   assert.throws(() => normaliseFingertipsMappings(null), /must be an array/);
+});
+
+
+test("streams Fingertips CSV across chunk boundaries and escaped quotes", async () => {
+  const csv = 'Name,Value,Note\r\n"Rate, all causes",12.5,"He said ""yes"""\r\n';
+  const bytes = Buffer.from(csv);
+  async function* chunks() {
+    yield bytes.subarray(0, 25);
+    yield bytes.subarray(25, 39);
+    yield bytes.subarray(39);
+  }
+  const rows = [];
+  for await (const row of parseFingertipsCsvStream(chunks())) rows.push(row);
+  assert.deepEqual(rows, [
+    ["Name", "Value", "Note"],
+    ["Rate, all causes", "12.5", 'He said "yes"'],
+  ]);
 });
