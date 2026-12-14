@@ -502,6 +502,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   if (!Number.isSafeInteger(childAreaTypeId) || childAreaTypeId <= 0) {
     throw new OhidValidationError("child_area_type_id must be a positive integer.");
   }
+  if (!confirmImport) return previewFingertipsIndicator(indicatorId, childAreaTypeId);
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
