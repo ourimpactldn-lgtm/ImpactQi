@@ -598,6 +598,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   }
   runId = runInsert.data.id;
 
+  let indicatorUuid = null;
   const pendingRows = [];
   const flush = async () => {
     if (!pendingRows.length) return;
@@ -711,7 +712,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
     if (indicatorLookupError || !indicatorRecord?.id) {
       throw new Error("Could not resolve internal UUID for OHID indicator " + indicatorId + ": " + (indicatorLookupError?.message || "indicator not found"));
     }
-    const indicatorUuid = indicatorRecord.id;
+    indicatorUuid = indicatorRecord.id;
     await processRow(firstData.value);
     for (;;) {
       const next = await iterator.next();
