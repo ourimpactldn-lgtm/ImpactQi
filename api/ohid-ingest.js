@@ -183,11 +183,61 @@ async function upsertChunks(client, table, rows, onConflict) {
   }
 }
 
+export async function fetchFingertips(url, options = {}) {
+  const {
+    fetchImpl = fetch,
+    maxAttempts = 4,
+    timeoutMs = 30000,
+    baseDelayMs = 750,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = options;
+  const retryableStatuses = new Set([408, 429, 500, 502, 503, 504]);
+  let lastError = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        ...(options.requestInit || {}),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (error) {
+      lastError = error;
+      if (attempt === maxAttempts) {
+        throw new Error(
+          `Fingertips request failed after ${attempt} attempts: ${String(error?.message || error).slice(0, 400)}`
+        );
+      }
+      await sleep(baseDelayMs * (2 ** (attempt - 1)) + Math.floor(Math.random() * 250));
+      continue;
+    }
+
+    if (response.ok || !retryableStatuses.has(response.status)) return response;
+    const status = response.status;
+    const retryAfter = response.headers?.get?.("retry-after");
+    await response.body?.cancel().catch(() => {});
+    if (attempt === maxAttempts) {
+      throw new Error(`Fingertips request returned HTTP ${status} after ${attempt} attempts.`);
+    }
+
+    let delayMs = baseDelayMs * (2 ** (attempt - 1)) + Math.floor(Math.random() * 250);
+    if (retryAfter) {
+      const seconds = Number(retryAfter);
+      const retryDate = Date.parse(retryAfter);
+      if (Number.isFinite(seconds) && seconds >= 0) delayMs = Math.min(seconds * 1000, 15000);
+      else if (Number.isFinite(retryDate)) delayMs = Math.min(Math.max(0, retryDate - Date.now()), 15000);
+    }
+    await sleep(delayMs);
+  }
+
+  throw new Error(`Fingertips request failed: ${String(lastError?.message || "unknown error")}`);
+}
+
 async function inspectFingertipsSource() {
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
-    fetch(new URL("available_data", api)),
-    fetch(new URL("area_types", api)),
+    fetchFingertips(new URL("available_data", api)),
+    fetchFingertips(new URL("area_types", api)),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error(`Fingertips catalogue request failed (availability: ${availabilityResponse.status}, area types: ${areaTypesResponse.status}).`);
@@ -210,7 +260,7 @@ async function inspectFingertipsSource() {
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
 
-  const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
+  const dataResponse = await fetchFingertips(dataUrl, { requestInit: { headers: { accept: "text/csv" } } });
   if (!dataResponse.ok) throw new Error(`Fingertips sample data request failed with HTTP ${dataResponse.status}.`);
   const csv = await dataResponse.text();
 
@@ -399,8 +449,8 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
-    fetch(new URL("available_data", api)),
-    fetch(new URL("area_types", api)),
+    fetchFingertips(new URL("available_data", api)),
+    fetchFingertips(new URL("area_types", api)),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
@@ -420,7 +470,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
-  const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
+  const dataResponse = await fetchFingertips(dataUrl, { requestInit: { headers: { accept: "text/csv" } } });
   if (!dataResponse.ok) throw new Error("Fingertips data request failed with HTTP " + dataResponse.status + ".");
 
   const rows = dataResponse.body && dataResponse.body[Symbol.asyncIterator]
@@ -511,8 +561,8 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
-    fetch(new URL("available_data", api)),
-    fetch(new URL("area_types", api)),
+    fetchFingertips(new URL("available_data", api)),
+    fetchFingertips(new URL("area_types", api)),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
@@ -532,21 +582,11 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
-  let dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
-  if (!dataResponse.ok && dataResponse.status >= 500) {
-    // The sortable-periods option is not required by the Fingertips API.
-    // If that variant fails upstream, make one fallback request without it.
-    await dataResponse.body?.cancel().catch(() => {});
-    const fallbackUrl = new URL(dataUrl);
-    fallbackUrl.searchParams.delete("include_sortable_time_periods");
-    dataResponse = await fetch(fallbackUrl, { headers: { accept: "text/csv" } });
-  }
+  const dataResponse = await fetchFingertips(dataUrl, { requestInit: { headers: { accept: "text/csv" } } });
   if (!dataResponse.ok) {
     const responseBody = await dataResponse.text().catch(() => "");
-    throw new Error(
-      "Fingertips data request failed with HTTP " + dataResponse.status +
-      (responseBody ? ". Response: " + responseBody.slice(0, 500) : ".")
-    );
+    throw new Error("Fingertips data request failed with HTTP " + dataResponse.status +
+      (responseBody ? ". Response: " + responseBody.slice(0, 500) : "."));
   }
 
   const rows = dataResponse.body && dataResponse.body[Symbol.asyncIterator]
@@ -816,7 +856,7 @@ async function getOhidImportProgress(supabase) {
 }
 
 async function syncFingertipsCatalogue(getClient) {
-  const response = await fetch("https://fingertips.phe.org.uk/api/available_data");
+  const response = await fetchFingertips("https://fingertips.phe.org.uk/api/available_data");
   if (!response.ok) throw new Error(`Fingertips available_data request failed with HTTP ${response.status}.`);
   const availability = await response.json();
   const mappings = normaliseFingertipsMappings(availability);
@@ -942,7 +982,7 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
-    fetch(new URL("available_data", api)), fetch(new URL("area_types", api))
+    fetchFingertips(new URL("available_data", api)), fetchFingertips(new URL("area_types", api))
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) throw new Error("Could not retrieve the Fingertips catalogue and geography types.");
   const available = await availabilityResponse.json();
@@ -970,7 +1010,7 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
   dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
-  const dataResponse = await fetch(dataUrl, { headers:{accept:"text/csv"} });
+  const dataResponse = await fetchFingertips(dataUrl, { requestInit: { headers: {accept:"text/csv"} } });
   if (!dataResponse.ok) throw new Error("Fingertips bulk CSV request failed with HTTP " + dataResponse.status + ".");
   const csv = await dataResponse.text();
   const parsed = parseFingertipsCsv(csv);
