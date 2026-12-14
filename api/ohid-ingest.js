@@ -1247,6 +1247,13 @@ async function handleHealthStatisticsRead(req, res, getClient) {
 
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
   return async function handler(req, res) {
+    let body;
+    try {
+      body = body;
+    } catch (error) {
+      console.error("OHID request body parse failed:", error?.message || "Malformed JSON.");
+      return res.status(400).json({ ok: false, error: "Request body is not valid JSON." });
+    }
     if (req.method === "GET") return handleHealthStatisticsRead(req, res, getClient);
     if (req.method !== "POST") {
       res.setHeader?.("Allow", "POST");
@@ -1258,7 +1265,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       return res.status(401).json({ ok: false, error: "Unauthorized." });
     }
 
-    if (req.body?.source_check === true) {
+    if (body?.source_check === true) {
       try {
         const result = await inspectFingertipsSource();
         return res.status(200).json(result);
@@ -1274,7 +1281,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
 
 
 
-    if (req.body?.action === "sync_catalogue") {
+    if (body?.action === "sync_catalogue") {
       try {
         return res.status(200).json(await syncFingertipsCatalogue(getClient));
       } catch (error) {
@@ -1283,7 +1290,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       }
     }
 
-    if (req.body?.action === "catalogue_progress") {
+    if (body?.action === "catalogue_progress") {
       try {
         const supabase = getClient();
         if (!supabase) throw new Error("Server database configuration is incomplete.");
@@ -1293,7 +1300,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       }
     }
 
-    if (req.body?.action === "retry_failed_mappings") {
+    if (body?.action === "retry_failed_mappings") {
       try {
         return res.status(200).json(await retryFailedOhidMappings(getClient));
       } catch (error) {
@@ -1301,9 +1308,9 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       }
     }
 
-    if (req.body?.action === "import_next_mapping") {
+    if (body?.action === "import_next_mapping") {
       try {
-        const result = await importNextOhidMapping(req.body.confirm_import === true, getClient);
+        const result = await importNextOhidMapping(body.confirm_import === true, getClient);
         return res.status(200).json(result);
       } catch (error) {
         console.error("OHID resumable import failed:", error?.message || "Unknown error");
@@ -1312,12 +1319,12 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
     }
 
 
-    if (req.body?.action === "import_catalogue_batch") {
+    if (body?.action === "import_catalogue_batch") {
       try {
         const result = await importFingertipsCatalogueBatch(
-          req.body.offset === undefined ? 0 : Number(req.body.offset),
-          req.body.limit === undefined ? 5 : Number(req.body.limit),
-          req.body.confirm_import === true,
+          body.offset === undefined ? 0 : Number(body.offset),
+          body.limit === undefined ? 5 : Number(body.limit),
+          body.confirm_import === true,
           getClient
         );
         return res.status(result.ok ? 200 : 502).json(result);
@@ -1333,12 +1340,12 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       }
     }
 
-    if (req.body?.action === "import_indicator") {
+    if (body?.action === "import_indicator") {
       try {
         const result = await importFingertipsIndicator(
-          Number(req.body.indicator_id),
-          Number(req.body.child_area_type_id),
-          req.body.confirm_import === true,
+          Number(body.indicator_id),
+          Number(body.child_area_type_id),
+          body.confirm_import === true,
           getClient
         );
         return res.status(200).json(result);
@@ -1354,11 +1361,11 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
       }
     }
 
-    if (req.body?.action === "preview_indicator") {
+    if (body?.action === "preview_indicator") {
       try {
         const result = await previewFingertipsIndicator(
-          Number(req.body.indicator_id),
-          Number(req.body.child_area_type_id)
+          Number(body.indicator_id),
+          Number(body.child_area_type_id)
         );
         return res.status(200).json(result);
       } catch (error) {
@@ -1376,7 +1383,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
 
     let payload;
     try {
-      payload = validateOhidPayload(req.body);
+      payload = validateOhidPayload(body);
     } catch (error) {
       if (error instanceof OhidValidationError) {
         return res.status(400).json({ ok: false, error: error.message });
