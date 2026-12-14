@@ -121,3 +121,35 @@ The dry run reports the rows and geographies it would process and does not conne
 ```
 
 The real import writes one indicator, its geographies, and its deduplicated statistics, and records the run in `data_import_runs`. The service-role key remains server-side. This action is deliberately limited to one indicator and one geography type per request; it is not an all-England bulk import.
+
+
+## Grouped catalogue batch import (guarded)
+
+The import_catalogue_batch action groups mappings by child geography type and requests multiple indicator IDs in a single Fingertips CSV download (maximum 100 IDs per request). Each request handles one geography type only, because the API requires one child_area_type_id per download.
+
+Start with a read-only preview:
+
+```json
+{
+  "action": "import_catalogue_batch",
+  "offset": 0,
+  "limit": 5
+}
+```
+
+Review indicator_ids, child_area_type_id, row counts and sample observations. The response includes next_offset. Continue with that offset to preview subsequent groups. The batch limit can be between 1 and 100; keep it small initially because CSV size varies by indicator and geography.
+
+Only after reviewing the preview should a batch be written:
+
+```json
+{
+  "action": "import_catalogue_batch",
+  "offset": 0,
+  "limit": 5,
+  "confirm_import": true
+}
+```
+
+After a successful import, use the returned next_offset for the next request. Stop when done is true. Each successful batch creates one audit row and upserts its indicators, geographies and statistics. Re-running a completed offset is safe with respect to the observation natural key; it updates matching observations rather than creating duplicate observations.
+
+Do not run the entire catalogue in one request. The batch is deliberately resumable, and the first live batch should be reconciled against Fingertips before increasing the batch size or scheduling unattended imports.
