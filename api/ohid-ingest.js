@@ -532,8 +532,22 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
   dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
-  const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
-  if (!dataResponse.ok) throw new Error("Fingertips data request failed with HTTP " + dataResponse.status + ".");
+  let dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
+  if (!dataResponse.ok && dataResponse.status >= 500) {
+    // The sortable-periods option is not required by the Fingertips API.
+    // If that variant fails upstream, make one fallback request without it.
+    await dataResponse.body?.cancel().catch(() => {});
+    const fallbackUrl = new URL(dataUrl);
+    fallbackUrl.searchParams.delete("include_sortable_time_periods");
+    dataResponse = await fetch(fallbackUrl, { headers: { accept: "text/csv" } });
+  }
+  if (!dataResponse.ok) {
+    const responseBody = await dataResponse.text().catch(() => "");
+    throw new Error(
+      "Fingertips data request failed with HTTP " + dataResponse.status +
+      (responseBody ? ". Response: " + responseBody.slice(0, 500) : ".")
+    );
+  }
 
   const rows = dataResponse.body && dataResponse.body[Symbol.asyncIterator]
     ? parseFingertipsCsvStream(dataResponse.body)
