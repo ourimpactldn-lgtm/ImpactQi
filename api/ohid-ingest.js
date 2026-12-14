@@ -396,7 +396,6 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (!Number.isSafeInteger(childAreaTypeId) || childAreaTypeId <= 0) {
     throw new OhidValidationError("child_area_type_id must be a positive integer.");
   }
-  if (!confirmImport) return previewFingertipsIndicator(indicatorId, childAreaTypeId);
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
@@ -406,7 +405,6 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
   }
-
   const availability = await availabilityResponse.json();
   const areaTypesRaw = await areaTypesResponse.json();
   const areaTypes = Array.isArray(areaTypesRaw) ? areaTypesRaw : Object.values(areaTypesRaw || {});
@@ -414,9 +412,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
     Number(item?.IndicatorId) === indicatorId && Number(item?.AreaTypeId) === childAreaTypeId
   );
   if (!validMapping) {
-    throw new OhidValidationError(
-      `Indicator ${indicatorId} does not have data for area type ${childAreaTypeId}.`
-    );
+    throw new OhidValidationError("Indicator " + indicatorId + " does not have data for area type " + childAreaTypeId + ".");
   }
 
   const dataUrl = new URL("all_data/csv/by_indicator_id", api);
@@ -424,53 +420,61 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
   dataUrl.searchParams.set("parent_area_type_id", "15");
   dataUrl.searchParams.set("include_sortable_time_periods", "yes");
-
   const dataResponse = await fetch(dataUrl, { headers: { accept: "text/csv" } });
-  if (!dataResponse.ok) {
-    throw new Error(`Fingertips data request failed with HTTP ${dataResponse.status}.`);
-  }
+  if (!dataResponse.ok) throw new Error("Fingertips data request failed with HTTP " + dataResponse.status + ".");
 
-  const csv = await dataResponse.text();
-  const rows = parseFingertipsCsv(csv);
-  if (rows.length < 2) throw new Error("Fingertips returned no statistical observations for this mapping.");
-
-  const headers = rows[0].map((value) => value.trim());
+  const rows = dataResponse.body && dataResponse.body[Symbol.asyncIterator]
+    ? parseFingertipsCsvStream(dataResponse.body)
+    : (async function* () { yield* parseFingertipsCsv(await dataResponse.text()); })();
+  const iterator = rows[Symbol.asyncIterator]();
+  const headerResult = await iterator.next();
+  if (headerResult.done) throw new Error("Fingertips returned an empty CSV response.");
+  const headers = headerResult.value.map((value) => value.trim());
   const column = Object.fromEntries(headers.map((name, index) => [name, index]));
   const requiredColumns = ["Indicator ID", "Indicator Name", "Area Code", "Area Name", "Area Type", "Time period", "Value"];
   const missing = requiredColumns.filter((name) => column[name] === undefined);
-  if (missing.length) throw new Error(`Fingertips CSV is missing required columns: ${missing.join(", ")}.`);
+  if (missing.length) throw new Error("Fingertips CSV is missing required columns: " + missing.join(", ") + ".");
 
-  const observations = rows.slice(1).filter((values) => values.some((value) => value !== ""));
+  const get = (values, name) => column[name] === undefined ? "" : (values[column[name]] || "").trim();
   const areaCodes = new Set();
   const periods = new Set();
+  const sample = [];
+  let observationRows = 0;
   let rowsWithAreaCode = 0;
-  for (const values of observations) {
-    const code = values[column["Area Code"]] || "";
-    if (code) {
+
+  for (;;) {
+    const next = await iterator.next();
+    if (next.done) break;
+    const values = next.value;
+    if (!values.some((value) => value !== "")) continue;
+    observationRows += 1;
+    const areaCode = get(values, "Area Code");
+    if (areaCode) {
       rowsWithAreaCode += 1;
-      areaCodes.add(code);
+      areaCodes.add(areaCode);
     }
-    const period = values[column["Time period"]] || "";
+    const period = get(values, "Time period");
     if (period) periods.add(period);
+    if (sample.length < 5) {
+      sample.push({
+        indicator_id: csvNumber(get(values, "Indicator ID")),
+        indicator_name: get(values, "Indicator Name") || null,
+        area_code: areaCode || null,
+        area_name: get(values, "Area Name") || null,
+        area_type: get(values, "Area Type") || null,
+        sex: get(values, "Sex") || null,
+        age: get(values, "Age") || null,
+        category_type: get(values, "Category Type") || null,
+        category: get(values, "Category") || null,
+        period: period || null,
+        value: csvNumber(get(values, "Value")),
+        count: csvNumber(get(values, "Count")),
+        denominator: csvNumber(get(values, "Denominator")),
+      });
+    }
   }
 
   const areaType = areaTypes.find((item) => Number(item.Id) === childAreaTypeId);
-  const sample = observations.slice(0, 5).map((values) => Object.fromEntries([
-    ["indicator_id", csvNumber(values[column["Indicator ID"]])],
-    ["indicator_name", values[column["Indicator Name"]] || null],
-    ["area_code", values[column["Area Code"]] || null],
-    ["area_name", values[column["Area Name"]] || null],
-    ["area_type", values[column["Area Type"]] || null],
-    ["sex", values[column["Sex"]] || null],
-    ["age", values[column["Age"]] || null],
-    ["category_type", values[column["Category Type"]] || null],
-    ["category", values[column["Category"]] || null],
-    ["period", values[column["Time period"]] || null],
-    ["value", csvNumber(values[column["Value"]])],
-    ["count", csvNumber(values[column["Count"]])],
-    ["denominator", csvNumber(values[column["Denominator"]])],
-  ]));
-
   return {
     ok: true,
     diagnostic_only: true,
@@ -479,14 +483,14 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
     child_area_type_id: childAreaTypeId,
     child_area_type_name: areaType?.Name || null,
     parent_area_type_id: 15,
-    csv_characters: csv.length,
-    observation_rows: observations.length,
+    streaming: true,
+    observation_rows: observationRows,
     rows_with_area_code: rowsWithAreaCode,
     unique_geographies: areaCodes.size,
     unique_periods: periods.size,
     csv_columns: headers,
     sample,
-    message: "Indicator-specific data preview complete. No Supabase records were written.",
+    message: "Indicator-specific streaming preview complete. No Supabase records were written.",
   };
 }
 
