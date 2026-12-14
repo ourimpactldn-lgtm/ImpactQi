@@ -557,7 +557,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
 }
 
 
-async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmImport, getClient) {
+export async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmImport, getClient) {
   if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0) {
     throw new OhidValidationError("indicator_id must be a positive integer.");
   }
