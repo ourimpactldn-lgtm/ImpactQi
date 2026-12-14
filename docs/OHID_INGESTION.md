@@ -165,3 +165,60 @@ Only after reviewing the preview should a batch be written:
 After a successful import, use the returned next_offset for the next request. Stop when done is true. Each successful batch creates one audit row and upserts its indicators, geographies and statistics. Re-running a completed offset is safe with respect to the observation natural key; it updates matching observations rather than creating duplicate observations.
 
 Do not run the entire catalogue in one request. The batch is deliberately resumable, and the first live batch should be reconciled against Fingertips before increasing the batch size or scheduling unattended imports.
+
+
+## Resumable catalogue importer (replacement for offset batches)
+
+The resumable workflow uses `public.ohid_import_mappings` as a durable ledger keyed by the unique pair `indicator_id + child_area_type_id`. The ledger has four states: pending, running, completed and failed. Existing successful audit records are used to seed known completed mappings; partial, failed and cancelled runs are not treated as complete.
+
+All actions below use the existing authenticated POST endpoint and `OHID_INGEST_SECRET`.
+
+### 1. Synchronise the current source catalogue
+
+```json
+{ "action": "sync_catalogue" }
+```
+
+This fetches Fingertips `available_data`, deduplicates indicator/geography pairs and inserts new pending ledger rows. Existing ledger statuses are preserved. It does not download observation CSVs or change health statistics.
+
+### 2. Inspect progress
+
+```json
+{ "action": "catalogue_progress" }
+```
+
+Returns total, pending, running, completed and failed mapping counts.
+
+### 3. Preview the next pending mapping (read-only)
+
+```json
+{ "action": "import_next_mapping" }
+```
+
+This previews one mapping without claiming it or writing database records.
+
+### 4. Import exactly one mapping
+
+Only after reviewing the preview, explicitly confirm one mapping:
+
+```json
+{ "action": "import_next_mapping", "confirm_import": true }
+```
+
+The database claim function uses row locking with `SKIP LOCKED`, so concurrent workers cannot claim the same mapping. Claims have a five-minute lease; an interrupted run becomes eligible for recovery after the lease expires. A successful mapping is marked completed only after the observation import and audit record complete. Failed imports are recorded and can be retried.
+
+### 5. Retry failed mappings
+
+```json
+{ "action": "retry_failed_mappings" }
+```
+
+This resets failed ledger rows to pending. It does not start an import.
+
+### Duplicate protection and limits
+
+- The existing `health_statistics_observation_unique` index is retained. It uses `NULLS NOT DISTINCT` across the full natural key, so nullable demographic dimensions cannot create duplicate rows.
+- The importer requests one indicator and one child geography type at a time. It does not use the old five-indicator, approximately 95 MB CSV batch.
+- A mapping interrupted after observations were upserted but before its ledger state is completed may be retried. The natural-key upsert updates those same observations instead of creating duplicates.
+- The old `import_catalogue_batch` offset workflow is retained temporarily for backwards compatibility but must not be used for the national completion run.
+- No national import is scheduled or automatically started. Power Automate must remain off until the one-mapping workflow has been reviewed and its runtime tested.
