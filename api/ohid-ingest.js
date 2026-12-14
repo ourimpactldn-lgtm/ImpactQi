@@ -1081,43 +1081,6 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
     }
 
 
-    if (req.body?.action === "sync_catalogue") {
-      try {
-        return res.status(200).json(await syncFingertipsCatalogue(getClient));
-      } catch (error) {
-        console.error("OHID catalogue sync failed:", error?.message || "Unknown error");
-        return res.status(502).json({ ok: false, error: String(error?.message || "OHID catalogue sync failed.").slice(0, 1000) });
-      }
-    }
-
-    if (req.body?.action === "catalogue_progress") {
-      try {
-        const supabase = getClient();
-        if (!supabase) throw new Error("Server database configuration is incomplete.");
-        return res.status(200).json({ ok: true, progress: await getOhidImportProgress(supabase) });
-      } catch (error) {
-        return res.status(500).json({ ok: false, error: String(error?.message || "Could not read OHID progress.").slice(0, 1000) });
-      }
-    }
-
-    if (req.body?.action === "retry_failed_mappings") {
-      try {
-        return res.status(200).json(await retryFailedOhidMappings(getClient));
-      } catch (error) {
-        return res.status(500).json({ ok: false, error: String(error?.message || "Could not reset failed mappings.").slice(0, 1000) });
-      }
-    }
-
-    if (req.body?.action === "import_next_mapping") {
-      try {
-        const result = await importNextOhidMapping(req.body.confirm_import === true, getClient);
-        return res.status(200).json(result);
-      } catch (error) {
-        console.error("OHID resumable import failed:", error?.message || "Unknown error");
-        return res.status(502).json({ ok: false, error: String(error?.message || "OHID resumable import failed.").slice(0, 1000) });
-      }
-    }
-
     if (req.body?.action === "import_catalogue_batch") {
       try {
         const result = await importFingertipsCatalogueBatch(
