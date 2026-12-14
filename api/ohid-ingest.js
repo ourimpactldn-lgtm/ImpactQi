@@ -829,7 +829,7 @@ async function handleHealthStatisticsRead(req, res, getClient) {
       if (!indicator) return fail(404, "Indicator not found.");
 
       let query = supabase.from("health_statistics")
-        .select("id,period,period_sortable,sex,age_group,category_type,category,value,count,denominator,lower_ci_95,upper_ci_95,compared_to_england,value_note,is_suppressed,health_geographies!health_statistics_geography_id_fkey(area_code,area_name,area_type_name)", { count: "exact" })
+        .select("id,period,period_sortable,sex,age_group,category_type,category,value,count,denominator,lower_ci_95,upper_ci_95,compared_to_england,value_note,is_suppressed,health_geographies!health_statistics_geography_id_fkey!inner(area_code,area_name,area_type_name)", { count: "exact" })
         .eq("indicator_id", indicator.id)
         .order("period_sortable", { ascending: false, nullsFirst: false })
         .order("period", { ascending: false })
