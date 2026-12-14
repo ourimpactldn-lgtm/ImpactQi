@@ -703,7 +703,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
       };
     });
     const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
-    await upsertChunks(supabase, "health_statistics", statisticRows, conflict, 100);
+    await upsertChunks(supabase, "health_statistics", statisticRows, conflict, 25);
     counts.geographies_seen += geographies.length;
     counts.geographies_inserted += geographies.length;
     counts.statistics_inserted += statisticRows.length;
