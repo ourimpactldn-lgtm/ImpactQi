@@ -629,7 +629,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
       if (!geography_id) throw new Error("Could not resolve geography " + area_code + ".");
       return {
         ...statistic,
-        indicator_id: indicatorId,
+        indicator_id: indicatorUuid,
         geography_id,
         import_run_id: runId,
       };
@@ -703,6 +703,15 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
 
   try {
     await upsertChunks(supabase, "health_indicators", indicators, "ohid_indicator_id");
+    const { data: indicatorRecord, error: indicatorLookupError } = await supabase
+      .from("health_indicators")
+      .select("id")
+      .eq("ohid_indicator_id", indicatorId)
+      .single();
+    if (indicatorLookupError || !indicatorRecord?.id) {
+      throw new Error("Could not resolve internal UUID for OHID indicator " + indicatorId + ": " + (indicatorLookupError?.message || "indicator not found"));
+    }
+    const indicatorUuid = indicatorRecord.id;
     await processRow(firstData.value);
     for (;;) {
       const next = await iterator.next();
