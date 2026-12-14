@@ -728,7 +728,7 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
   }));
   const preview={
     ok:true,dry_run:!confirmImport,database_changed:false,catalogue_mappings:mappings.length,
-    offset,next_offset,completed_in_batch:selected.length,done:nextOffset>=mappings.length,
+    offset,next_offset:nextOffset,completed_in_batch:selected.length,done:nextOffset>=mappings.length,
     child_area_type_id:childAreaTypeId,indicator_ids:indicatorIds,csv_characters:csv.length,
     ...counts,null_value_rows:nullValueRows,suppressed_rows:suppressedRows,
     sample_rows:statisticRows.slice(0,10).map(row=>({
