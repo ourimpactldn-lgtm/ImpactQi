@@ -396,6 +396,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (!Number.isSafeInteger(childAreaTypeId) || childAreaTypeId <= 0) {
     throw new OhidValidationError("child_area_type_id must be a positive integer.");
   }
+  if (!confirmImport) return previewFingertipsIndicator(indicatorId, childAreaTypeId);
 
   const api = "https://fingertips.phe.org.uk/api/";
   const [availabilityResponse, areaTypesResponse] = await Promise.all([
@@ -555,7 +556,6 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
     error_count: 0,
   };
   let runId = null;
-  let csvBytes = 0;
   let nullValueRows = 0;
   let suppressedRows = 0;
   const allAreaCodes = new Set();
@@ -703,13 +703,13 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
     if (!counts.statistics_seen) throw new Error("Fingertips returned no statistical observations for this mapping.");
 
     counts.geographies_seen = allAreaCodes.size;
+    counts.geographies_inserted = allAreaCodes.size;
     const { error: finishError } = await supabase.from("data_import_runs").update({
       ...counts,
       status: "succeeded",
       completed_at: new Date().toISOString(),
       metadata: {
         streaming: true,
-        csv_bytes: csvBytes,
         null_value_rows: nullValueRows,
         suppressed_rows: suppressedRows,
         statistics_upserted: counts.statistics_inserted,
@@ -725,7 +725,6 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
       indicator_id: indicatorId,
       indicator_name: indicatorName,
       child_area_type_id: childAreaTypeId,
-      csv_bytes: csvBytes,
       ...counts,
       null_value_rows: nullValueRows,
       suppressed_rows: suppressedRows,
@@ -740,7 +739,7 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
       status: "failed",
       completed_at: new Date().toISOString(),
       error_details: [{ message: String(error?.message || "Unknown error").slice(0, 1000) }],
-      metadata: { streaming: true, csv_bytes: csvBytes, partial_write_possible: true },
+      metadata: { streaming: true, partial_write_possible: true },
     }).eq("id", runId);
     throw error;
   }
