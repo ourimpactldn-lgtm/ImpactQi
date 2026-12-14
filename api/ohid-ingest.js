@@ -622,78 +622,168 @@ async function importFingertipsIndicator(indicatorId, childAreaTypeId, confirmIm
 
 
 async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getClient) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new OhidValidationError("offset must be a non-negative integer.");
-  }
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10) {
-    throw new OhidValidationError("limit must be an integer between 1 and 10.");
-  }
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new OhidValidationError("offset must be a non-negative integer.");
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new OhidValidationError("limit must be an integer between 1 and 100.");
 
-  const response = await fetch("https://fingertips.phe.org.uk/api/available_data");
-  if (!response.ok) throw new Error(`Fingertips catalogue request failed with HTTP ${response.status}.`);
-  const available = await response.json();
+  const api = "https://fingertips.phe.org.uk/api/";
+  const [availabilityResponse, areaTypesResponse] = await Promise.all([
+    fetch(new URL("available_data", api)), fetch(new URL("area_types", api))
+  ]);
+  if (!availabilityResponse.ok || !areaTypesResponse.ok) throw new Error("Could not retrieve the Fingertips catalogue and geography types.");
+  const available = await availabilityResponse.json();
+  const areaTypesRaw = await areaTypesResponse.json();
+  const areaTypes = Array.isArray(areaTypesRaw) ? areaTypesRaw : Object.values(areaTypesRaw || {});
   if (!Array.isArray(available) || !available.length) throw new Error("Fingertips returned no available-data mappings.");
 
   const unique = new Map();
   for (const item of available) {
-    const indicatorId = Number(item?.IndicatorId);
-    const areaTypeId = Number(item?.AreaTypeId);
-    if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0 || !Number.isSafeInteger(areaTypeId) || areaTypeId <= 0) continue;
-    unique.set(`${indicatorId}:${areaTypeId}`, { indicator_id: indicatorId, child_area_type_id: areaTypeId });
-  }
-  const mappings = [...unique.values()].sort((a, b) =>
-    a.child_area_type_id - b.child_area_type_id || a.indicator_id - b.indicator_id
-  );
-  if (offset > mappings.length) throw new OhidValidationError("offset is beyond the end of the Fingertips catalogue.");
-
-  const selected = mappings.slice(offset, offset + limit);
-  const results = [];
-  let nextOffset = offset;
-  for (const mapping of selected) {
-    try {
-      const result = await importFingertipsIndicator(
-        mapping.indicator_id, mapping.child_area_type_id, confirmImport, getClient
-      );
-      results.push({
-        ...mapping,
-        ok: true,
-        run_id: result.run_id || null,
-        statistics_seen: result.statistics_seen,
-        statistics_inserted: result.statistics_inserted,
-        statistics_skipped: result.statistics_skipped,
-      });
-      nextOffset += 1;
-    } catch (error) {
-      return {
-        ok: false,
-        dry_run: !confirmImport,
-        database_changed: confirmImport && results.length > 0,
-        catalogue_mappings: mappings.length,
-        offset,
-        next_offset: nextOffset,
-        completed_in_batch: results.length,
-        failed_mapping: mapping,
-        results,
-        error: String(error?.message || "Catalogue mapping import failed.").slice(0, 1000),
-        message: "Batch stopped at the first failed mapping. Resume using next_offset after checking the error.",
-      };
+    const indicatorId = Number(item?.IndicatorId), areaTypeId = Number(item?.AreaTypeId);
+    if (Number.isSafeInteger(indicatorId) && indicatorId > 0 && Number.isSafeInteger(areaTypeId) && areaTypeId > 0) {
+      unique.set(String(indicatorId) + ":" + String(areaTypeId), { indicator_id: indicatorId, child_area_type_id: areaTypeId });
     }
   }
+  const mappings = [...unique.values()].sort((a,b) => a.child_area_type_id-b.child_area_type_id || a.indicator_id-b.indicator_id);
+  if (offset > mappings.length) throw new OhidValidationError("offset is beyond the end of the Fingertips catalogue.");
+  const first = mappings[offset];
+  const selected = first ? mappings.slice(offset).filter(x => x.child_area_type_id === first.child_area_type_id).slice(0,limit) : [];
+  if (!selected.length) return { ok:true, dry_run:!confirmImport, database_changed:false, catalogue_mappings:mappings.length, offset, next_offset:offset, completed_in_batch:0, done:true, results:[], message:"The Fingertips catalogue has been fully processed." };
 
-  return {
-    ok: true,
-    dry_run: !confirmImport,
-    database_changed: confirmImport,
-    catalogue_mappings: mappings.length,
-    offset,
-    next_offset: nextOffset,
-    completed_in_batch: results.length,
-    done: nextOffset >= mappings.length,
-    results,
-    message: confirmImport
-      ? "Catalogue batch completed. Continue from next_offset until done is true."
-      : "Catalogue batch preview completed. No database records were written.",
+  const indicatorIds = selected.map(x => x.indicator_id);
+  const childAreaTypeId = first.child_area_type_id;
+  const dataUrl = new URL("all_data/csv/by_indicator_id", api);
+  dataUrl.searchParams.set("indicator_ids", indicatorIds.join(","));
+  dataUrl.searchParams.set("child_area_type_id", String(childAreaTypeId));
+  dataUrl.searchParams.set("parent_area_type_id", "15");
+  dataUrl.searchParams.set("include_sortable_time_periods", "yes");
+  const dataResponse = await fetch(dataUrl, { headers:{accept:"text/csv"} });
+  if (!dataResponse.ok) throw new Error("Fingertips bulk CSV request failed with HTTP " + dataResponse.status + ".");
+  const csv = await dataResponse.text();
+  const parsed = parseFingertipsCsv(csv);
+  if (parsed.length < 2) throw new Error("Fingertips returned no statistical observations for this batch.");
+  const headers = parsed[0].map(x => x.trim());
+  const col = Object.fromEntries(headers.map((name,index) => [name,index]));
+  const required = ["Indicator ID","Indicator Name","Area Code","Area Name","Area Type","Time period","Value"];
+  const missing = required.filter(name => col[name] === undefined);
+  if (missing.length) throw new Error("Fingertips CSV is missing columns: " + missing.join(", ") + ".");
+  const get = (row,name) => col[name] === undefined ? "" : (row[col[name]] ?? "").trim();
+  const selectedIds = new Set(indicatorIds), names = new Map(), geographies = new Map(), stats = new Map();
+  let sourceRows=0, nullValueRows=0, suppressedRows=0;
+
+  for (const row of parsed.slice(1)) {
+    if (!row.some(x => x !== "")) continue;
+    const indicatorId = csvNumber(get(row,"Indicator ID"));
+    if (!Number.isSafeInteger(indicatorId) || !selectedIds.has(indicatorId)) throw new Error("Fingertips bulk CSV contained an indicator outside the requested batch.");
+    sourceRows++;
+    const indicatorName=get(row,"Indicator Name");
+    if (indicatorName && !names.has(indicatorId)) names.set(indicatorId,indicatorName);
+    const areaCode=get(row,"Area Code"), areaName=get(row,"Area Name");
+    if (!areaCode || !areaName) continue;
+    const areaTypeName=get(row,"Area Type") || null;
+    const matched=areaTypes.find(x => String(x?.Name || "").trim().toLowerCase() === String(areaTypeName || "").trim().toLowerCase());
+    geographies.set(areaCode,{
+      area_code:areaCode, area_name:areaName,
+      area_type_id:matched ? Number(matched.Id) : (areaTypeName === "England" ? 15 : childAreaTypeId),
+      area_type_name:areaTypeName, parent_area_code:get(row,"Parent Code") || null,
+      parent_area_name:get(row,"Parent Name") || null, country:"England",
+      geography_generation:areaTypeName, metadata:{source:"OHID Fingertips",source_area_type:areaTypeName}
+    });
+    const value=csvNumber(get(row,"Value")), valueNote=get(row,"Value note") || null;
+    const suppressed=value===null && /suppress/i.test(valueNote || "");
+    if(value===null) nullValueRows++;
+    if(suppressed) suppressedRows++;
+    const sortable=csvNumber(get(row,"Time period Sortable"));
+    const statistic={
+      period:get(row,"Time period") || null, period_sortable:Number.isSafeInteger(sortable)?sortable:null,
+      sex_id:null, sex:get(row,"Sex") || null, age_id:null, age_group:get(row,"Age") || null,
+      category_type_id:null, category_type:get(row,"Category Type") || null, category_id:null,
+      category:get(row,"Category") || null, value, count:csvNumber(get(row,"Count")),
+      denominator:csvNumber(get(row,"Denominator")), lower_ci_95:csvNumber(get(row,"Lower CI 95.0 limit")),
+      upper_ci_95:csvNumber(get(row,"Upper CI 95.0 limit")), lower_ci_99:csvNumber(get(row,"Lower CI 99.8 limit")),
+      upper_ci_99:csvNumber(get(row,"Upper CI 99.8 limit")),
+      compared_to_england:get(row,"Compared to England value or percentiles") || null,
+      benchmark_value:null, value_note:valueNote, is_suppressed:suppressed, source_updated_at:null,
+      raw_data:Object.fromEntries(headers.map((name,index)=>[name,row[index] ?? ""]))
+    };
+    const key=JSON.stringify([indicatorId,areaCode,statistic.period,statistic.period_sortable,statistic.sex,statistic.age_group,statistic.category_type,statistic.category]);
+    stats.set(key,{...statistic,ohid_indicator_id:indicatorId,area_code:areaCode});
+  }
+
+  const indicators=indicatorIds.map(id=>({
+    ohid_indicator_id:id, indicator_name:names.get(id) || ("OHID indicator " + id),
+    source_name:"OHID Fingertips", source_url:"https://fingertips.phe.org.uk/",
+    metadata:{source:"OHID Fingertips",selected_child_area_type_id:childAreaTypeId,
+      selected_child_area_type_name:areaTypes.find(x=>Number(x.Id)===childAreaTypeId)?.Name || null}
+  }));
+  const geographyRows=[...geographies.values()], statisticRows=[...stats.values()];
+  const counts={
+    indicators_seen:indicators.length, indicators_inserted:indicators.length,
+    geographies_seen:geographyRows.length, geographies_inserted:geographyRows.length,
+    statistics_seen:sourceRows, statistics_inserted:statisticRows.length, statistics_updated:0,
+    statistics_skipped:sourceRows-statisticRows.length, error_count:0
   };
+  const nextOffset=offset+selected.length;
+  const results=indicators.map(item=>({
+    indicator_id:item.ohid_indicator_id, indicator_name:item.indicator_name,
+    statistics:statisticRows.filter(row=>row.ohid_indicator_id===item.ohid_indicator_id).length
+  }));
+  const preview={
+    ok:true,dry_run:!confirmImport,database_changed:false,catalogue_mappings:mappings.length,
+    offset,next_offset,completed_in_batch:selected.length,done:nextOffset>=mappings.length,
+    child_area_type_id:childAreaTypeId,indicator_ids:indicatorIds,csv_characters:csv.length,
+    ...counts,null_value_rows:nullValueRows,suppressed_rows:suppressedRows,
+    sample_rows:statisticRows.slice(0,10).map(row=>({
+      indicator_id:row.ohid_indicator_id,area_code:row.area_code,period:row.period,
+      sex:row.sex,age:row.age_group,value:row.value,count:row.count,denominator:row.denominator
+    })),results
+  };
+  if (!confirmImport) return {...preview,message:"Grouped catalogue batch preview complete. No Supabase records were written."};
+
+  const supabase=getClient();
+  if(!supabase) throw new Error("Server database configuration is incomplete.");
+  let runId=null;
+  try {
+    const {data:run,error:runError}=await supabase.from("data_import_runs").insert({
+      source_name:"OHID Fingertips",source_system:"ohid_fingertips",import_type:"catalogue_batch",
+      scope:"england",status:"running",...counts,
+      request_parameters:{indicator_ids:indicatorIds,child_area_type_id:childAreaTypeId,parent_area_type_id:15,offset,limit:selected.length},
+      metadata:{csv_characters:csv.length,duplicate_rows_removed:counts.statistics_skipped,bulk_request:true}
+    }).select("id").single();
+    if(runError || !run?.id) throw new Error(runError?.message || "Could not create import audit record.");
+    runId=run.id;
+    await upsertChunks(supabase,"health_indicators",indicators,"ohid_indicator_id");
+    await upsertChunks(supabase,"health_geographies",geographyRows,"area_code");
+    const indicatorMap=new Map(), geographyMap=new Map();
+    for(const batch of chunks(indicatorIds,500)){
+      const {data,error}=await supabase.from("health_indicators").select("id,ohid_indicator_id").in("ohid_indicator_id",batch);
+      if(error) throw new Error("Could not resolve indicators: "+error.message);
+      for(const item of data || []) indicatorMap.set(item.ohid_indicator_id,item.id);
+    }
+    const areaCodes=geographyRows.map(x=>x.area_code);
+    for(const batch of chunks(areaCodes,500)){
+      const {data,error}=await supabase.from("health_geographies").select("id,area_code").in("area_code",batch);
+      if(error) throw new Error("Could not resolve geographies: "+error.message);
+      for(const item of data || []) geographyMap.set(item.area_code,item.id);
+    }
+    const rows=statisticRows.map(({ohid_indicator_id,area_code,...row})=>{
+      const indicator_id=indicatorMap.get(ohid_indicator_id), geography_id=geographyMap.get(area_code);
+      if(!indicator_id) throw new Error("Could not resolve indicator "+ohid_indicator_id+".");
+      if(!geography_id) throw new Error("Could not resolve geography "+area_code+".");
+      return {...row,indicator_id,geography_id,import_run_id:runId};
+    });
+    const conflict="indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
+    await upsertChunks(supabase,"health_statistics",rows,conflict);
+    const {error:finishError}=await supabase.from("data_import_runs").update({
+      ...counts,status:"succeeded",completed_at:new Date().toISOString()
+    }).eq("id",runId);
+    if(finishError) throw new Error("Could not complete import audit record: "+finishError.message);
+    return {...preview,dry_run:false,database_changed:true,run_id:runId,message:"Grouped catalogue batch imported successfully. Continue from next_offset until done is true."};
+  } catch(error) {
+    if(runId) await supabase.from("data_import_runs").update({
+      ...counts,error_count:1,status:"failed",completed_at:new Date().toISOString(),
+      error_details:[{message:String(error?.message || "Unknown error").slice(0,1000)}]
+    }).eq("id",runId);
+    throw error;
+  }
 }
 
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
