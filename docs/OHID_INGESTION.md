@@ -1,6 +1,6 @@
 # OHID Fingertips ingestion
 
-This endpoint receives normalised OHID Fingertips records from Power Automate and writes them to the dedicated health statistics tables. It does not expose the Supabase service-role key to Power Automate.
+This endpoint receives normalised OHID Fingertips records from trusted server-side ingestion clients and writes them to the dedicated health statistics tables. It does not expose the Supabase service-role key to Power Automate.
 
 ## Endpoint
 
@@ -16,7 +16,7 @@ Required Vercel environment variables:
 
 ## Read-only health statistics API
 
-The same Vercel function also serves a public, read-only view of the curated OHID data. It uses the server-side Supabase service-role key and returns only selected indicator, geography and observation fields; it never returns the raw source JSON or import audit records. No bearer secret is required for these GET requests because the underlying OHID aggregate data is public.
+The same Vercel function also serves a membership-protected, read-only view of the curated OHID data. It validates the Supabase access token and requires an active member profile before querying with the server-side service-role client. It returns only selected indicator, geography and observation fields; it never returns raw source JSON or import audit records.
 
 - `GET /api/ohid-ingest?resource=indicators` returns the imported indicator catalogue.
 - `GET /api/ohid-ingest?resource=geographies&search=Lambeth` returns up to 30 matching geography names.
@@ -24,7 +24,7 @@ The same Vercel function also serves a public, read-only view of the curated OHI
 - Add `area_code=...` to restrict observations to one geography.
 - Add `limit=...` (maximum 100) and `offset=...` for pagination.
 
-Responses are cached for five minutes at the edge. The website's Health Data page uses these read-only routes; it does not connect directly to the restricted health tables from the browser.
+Responses use private, no-store caching. The website's Health Data page uses these read-only routes; it does not connect directly to the restricted health tables from the browser.
 
 ## Read-only source diagnostic
 
