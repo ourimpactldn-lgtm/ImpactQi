@@ -32,7 +32,7 @@ test("rejects non-England scope", () => {
 });
 
 test("rejects invalid IDs and non-numeric observations", () => {
-  assert.throws(() => validateOhidPayload({ indicators: [{ Id: "abc", Name: "Test" }] }), /integer/);
+  assert.throws(() => validateOhidPayload({ indicators: [{ Id: "abc", Name: "Test" }] }), /finite number/);
   assert.throws(() => validateOhidPayload({
     indicators: [{ Id: 1, Name: "Test" }],
     geographies: [{ AreaCode: "E06000001", AreaName: "Hartlepool" }],
