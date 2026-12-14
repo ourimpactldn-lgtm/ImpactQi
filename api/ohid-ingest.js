@@ -187,7 +187,7 @@ export async function fetchFingertips(url, options = {}) {
   const {
     fetchImpl = fetch,
     maxAttempts = 4,
-    timeoutMs = 30000,
+    timeoutMs = 120000,
     baseDelayMs = 750,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   } = options;
@@ -215,10 +215,17 @@ export async function fetchFingertips(url, options = {}) {
     if (response.ok || !retryableStatuses.has(response.status)) return response;
     const status = response.status;
     const retryAfter = response.headers?.get?.("retry-after");
-    await response.body?.cancel().catch(() => {});
     if (attempt === maxAttempts) {
-      throw new Error(`Fingertips request returned HTTP ${status} after ${attempt} attempts.`);
+      const responseBody = await response.text().catch(() => "");
+      const contentType = response.headers?.get?.("content-type") || "unknown";
+      const requestId = response.headers?.get?.("x-request-id") ||
+        response.headers?.get?.("request-id") || "not supplied";
+      throw new Error(
+        `Fingertips request returned HTTP ${status} after ${attempt} attempts (content-type: ${contentType}; request-id: ${requestId}).` +
+        (responseBody ? ` Response: ${responseBody.slice(0, 500)}` : "")
+      );
     }
+    await response.body?.cancel().catch(() => {});
 
     let delayMs = baseDelayMs * (2 ** (attempt - 1)) + Math.floor(Math.random() * 250);
     if (retryAfter) {
