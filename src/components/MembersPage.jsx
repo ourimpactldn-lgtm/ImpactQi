@@ -171,9 +171,6 @@ export default function MembersPage({ onNavigate }) {
       const params = new URLSearchParams(window.location.search);
       const next = params.get("next");
       if (
-        (params.get("checkout") === "success" ||
-          params.get("checkout") === "signup_success" ||
-          params.has("checkout_session_id")) &&
         next?.startsWith("/") &&
         !next.startsWith("//") &&
         next !== "/members"
