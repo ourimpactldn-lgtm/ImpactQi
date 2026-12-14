@@ -787,13 +787,39 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
 }
 
 async function handleHealthStatisticsRead(req, res, getClient) {
+  const fail = (status, message) => res.status(status).json({ ok: false, error: message });
+  const authorization = req.headers?.authorization || req.headers?.Authorization || "";
+  if (typeof authorization !== "string" || !authorization.startsWith("Bearer ")) {
+    return fail(401, "Sign in through the ImpactQi membership page to access health statistics.");
+  }
+
+  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+  const anonKey = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !anonKey) return fail(503, "Member authentication is not configured.");
+  const authClient = createClient(supabaseUrl, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data: authData, error: authError } = await authClient.auth.getUser(authorization.slice(7));
+  if (authError || !authData.user) return fail(401, "Your member session is invalid or expired.");
+
   const supabase = getClient();
-  if (!supabase) return res.status(503).json({ ok: false, error: "Health statistics are temporarily unavailable." });
+  if (!supabase) return fail(503, "Health statistics are temporarily unavailable.");
+  const { data: profile, error: profileError } = await supabase
+    .from("member_profiles")
+    .select("subscription_status")
+    .eq("id", authData.user.id)
+    .maybeSingle();
+  if (profileError) {
+    console.error("Member access check failed:", profileError.message || "Unknown error");
+    return fail(500, "Member access could not be verified.");
+  }
+  if (profile?.subscription_status !== "active") {
+    return fail(403, "An active ImpactQi membership is required to access health statistics.");
+  }
+
   const params = new URL(req.url, "https://impactqi.online").searchParams;
   const resource = params.get("resource") || "indicators";
-  res.setHeader("Cache-Control", "public, s-maxage=300, stale-while-revalidate=600");
-  const fail = (status, message) => res.status(status).json({ ok: false, error: message });
-
+  res.setHeader("Cache-Control", "private, no-store");
   try {
     if (resource === "indicators") {
       const { data, error } = await supabase.from("health_indicators")
