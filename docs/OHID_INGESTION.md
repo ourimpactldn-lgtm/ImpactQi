@@ -14,6 +14,18 @@ Required Vercel environment variables:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `OHID_INGEST_SECRET` (a new long random secret, separate from `RESEARCH_INGEST_SECRET`)
 
+## Read-only health statistics API
+
+The same Vercel function also serves a public, read-only view of the curated OHID data. It uses the server-side Supabase service-role key and returns only selected indicator, geography and observation fields; it never returns the raw source JSON or import audit records. No bearer secret is required for these GET requests because the underlying OHID aggregate data is public.
+
+- `GET /api/ohid-ingest?resource=indicators` returns the imported indicator catalogue.
+- `GET /api/ohid-ingest?resource=geographies&search=Lambeth` returns up to 30 matching geography names.
+- `GET /api/ohid-ingest?resource=observations&indicator_id=108` returns up to 50 observations for an indicator.
+- Add `area_code=...` to restrict observations to one geography.
+- Add `limit=...` (maximum 100) and `offset=...` for pagination.
+
+Responses are cached for five minutes at the edge. The website's Health Data page uses these read-only routes; it does not connect directly to the restricted health tables from the browser.
+
 ## Read-only source diagnostic
 
 Before importing records, the existing endpoint can verify that Vercel can reach Fingertips and inspect one real CSV response. Send:
