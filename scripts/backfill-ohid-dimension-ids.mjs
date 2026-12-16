@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 const API = "https://fingertips.phe.org.uk/api/";
-const PAGE_SIZE = 1000;
+const PAGE_SIZE = 250;
 const UPDATE_BATCH_SIZE = 500;
 const APPLY = process.argv.includes("--apply");
 
@@ -82,18 +82,33 @@ const [sexLookup, ageLookup] = await Promise.all([
   getLookup("ages", "age"),
 ]);
 
-console.log("Reading existing health_statistics rows with missing sex or age IDs...");
+console.log("Reading indicator IDs, then scanning missing dimensions in small indexed batches...");
+const { data: indicators, error: indicatorError } = await client
+  .from("health_indicators")
+  .select("id")
+  .order("id", { ascending: true });
+if (indicatorError) throw new Error(`Reading health_indicators failed: ${indicatorError.message}`);
+
 const rows = [];
-for (let offset = 0; ; offset += PAGE_SIZE) {
-  const { data, error } = await client
-    .from("health_statistics")
-    .select("id, sex, sex_id, age_group, age_id")
-    .or("sex_id.is.null,age_id.is.null")
-    .order("id", { ascending: true })
-    .range(offset, offset + PAGE_SIZE - 1);
-  if (error) throw new Error(`Reading health_statistics failed: ${error.message}`);
-  rows.push(...(data || []));
-  if (!data || data.length < PAGE_SIZE) break;
+for (const indicator of indicators || []) {
+  let lastId = null;
+  while (true) {
+    let query = client
+      .from("health_statistics")
+      .select("id, sex, sex_id, age_group, age_id")
+      .eq("indicator_id", indicator.id)
+      .or("sex_id.is.null,age_id.is.null")
+      .order("id", { ascending: true })
+      .limit(250);
+    if (lastId) query = query.gt("id", lastId);
+
+    const { data, error } = await query;
+    if (error) throw new Error(`Reading missing dimensions for indicator ${indicator.id} failed: ${error.message}`);
+    if (!data?.length) break;
+    rows.push(...data);
+    lastId = data[data.length - 1].id;
+    if (data.length < 250) break;
+  }
 }
 
 const sexGroups = new Map();
