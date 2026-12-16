@@ -18,6 +18,7 @@ import TermsPage from "./components/TermsPage";
 import QuoteRequestPage from "./components/QuoteRequestPage";
 import BookConsultationPage from "./components/BookConsultationPage";
 import AdminQuotesPage from "./components/AdminQuotesPage";
+import HealthStatisticsPage from "./components/HealthStatisticsPage";
 import { supabase } from "./lib/supabase";
 import { isFreeContent, isFreeResearchTitle, memberSignUpUrl } from "./lib/accessControl";
 import "./styles/quote-workflow.css";
@@ -5814,6 +5815,7 @@ export default function App() {
     if (window.location.pathname === "/book-consultation") return "book-consultation";
     if (window.location.pathname === "/admin/quotes") return "admin-quotes";
     if (window.location.pathname === "/terms" || window.location.pathname === "/terms-and-conditions") return "terms";
+    if (window.location.pathname === "/health-statistics") return "health-statistics";
     if (window.location.pathname === "/services") return "services";
     if (window.location.pathname === "/contact") return "contact";
     if (window.location.pathname === "/members" || window.location.pathname.startsWith("/member")) return "members";
@@ -6288,6 +6290,8 @@ export default function App() {
         <AdminQuotesPage />
       ) : activePage === "research" ? (
         <ResearchPage />
+      ) : activePage === "health-statistics" ? (
+        <HealthStatisticsPage />
       ) : activePage === "film" ? (
         <FilmProjectsPage />
       ) : activePage === "automation" ? (
