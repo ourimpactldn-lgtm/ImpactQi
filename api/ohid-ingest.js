@@ -512,10 +512,9 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   }
 
   const api = "https://fingertips.phe.org.uk/api/";
-  const [availabilityResponse, areaTypesResponse, dimensionLookups] = await Promise.all([
+  const [availabilityResponse, areaTypesResponse] = await Promise.all([
     fetchFingertips(new URL("available_data", api)),
     fetchFingertips(new URL("area_types", api)),
-    fetchFingertipsDimensionLookups(api),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
@@ -578,9 +577,7 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
         area_name: get(values, "Area Name") || null,
         area_type: get(values, "Area Type") || null,
         sex: get(values, "Sex") || null,
-        sex_id: resolveFingertipsDimensionId(dimensionLookups.sexByName, get(values, "Sex")),
         age: get(values, "Age") || null,
-        age_id: resolveFingertipsDimensionId(dimensionLookups.ageByName, get(values, "Age")),
         category_type: get(values, "Category Type") || null,
         category: get(values, "Category") || null,
         period: period || null,
