@@ -802,7 +802,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
         import_run_id: runId,
       };
     });
-    const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
+    const conflict = "indicator_id,geography_id,period,period_sortable,sex_id,age_id,category_type_id,category_type,category_id,category";
     await upsertChunks(supabase, "health_statistics", statisticRows, conflict);
     counts.geographies_seen += geographies.length;
     counts.geographies_inserted += geographies.length;
@@ -1251,7 +1251,7 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
       if(!geography_id) throw new Error("Could not resolve geography "+area_code+".");
       return {...row,indicator_id,geography_id,import_run_id:runId};
     });
-    const conflict="indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
+    const conflict="indicator_id,geography_id,period,period_sortable,sex_id,age_id,category_type_id,category_type,category_id,category";
     await upsertChunks(supabase,"health_statistics",rows,conflict);
     const {error:finishError}=await supabase.from("data_import_runs").update({
       ...counts,status:"succeeded",completed_at:new Date().toISOString()
@@ -1593,7 +1593,7 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
         };
       });
 
-      const conflictColumns = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
+      const conflictColumns = "indicator_id,geography_id,period,period_sortable,sex_id,age_id,category_type_id,category_type,category_id,category";
       await upsertChunks(supabase, "health_statistics", statisticRows, conflictColumns);
       counts.statistics_inserted = statisticRows.length;
 
