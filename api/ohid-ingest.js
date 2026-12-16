@@ -455,7 +455,8 @@ export function buildFingertipsDimensionMap(payload, dimensionName) {
   const result = new Map();
   for (const row of rows) {
     const label = String(row?.Name ?? "").trim();
-    const id = Number(row?.Id);
+    if (row?.Id === null || row?.Id === undefined || row?.Id === "") continue;
+    const id = Number(row.Id);
     const key = normaliseFingertipsLabel(label);
     if (!key || !Number.isSafeInteger(id)) continue;
     if (result.has(key) && result.get(key) !== id) {
