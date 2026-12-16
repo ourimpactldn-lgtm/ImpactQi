@@ -446,6 +446,63 @@ function csvNumber(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function normaliseFingertipsLabel(value) {
+  return String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
+}
+
+export function buildFingertipsDimensionMap(payload, dimensionName) {
+  const rows = Array.isArray(payload) ? payload : Object.values(payload || {});
+  const result = new Map();
+  for (const row of rows) {
+    const label = String(row?.Name ?? "").trim();
+    const id = Number(row?.Id);
+    const key = normaliseFingertipsLabel(label);
+    if (!key || !Number.isSafeInteger(id)) continue;
+    if (result.has(key) && result.get(key) !== id) {
+      throw new Error(`Fingertips returned conflicting ${dimensionName} IDs for "${label}".`);
+    }
+    result.set(key, id);
+  }
+  return result;
+}
+
+async function fetchFingertipsDimensionLookups(api) {
+  const [sexResponse, ageResponse] = await Promise.all([
+    fetchFingertips(new URL("sexes", api)),
+    fetchFingertips(new URL("ages", api)),
+  ]);
+  if (!sexResponse.ok || !ageResponse.ok) {
+    throw new Error("Could not retrieve official Fingertips sex and age lookups.");
+  }
+  const [sexPayload, agePayload] = await Promise.all([
+    sexResponse.json(),
+    ageResponse.json(),
+  ]);
+  return {
+    sexByName: buildFingertipsDimensionMap(sexPayload, "sex"),
+    ageByName: buildFingertipsDimensionMap(agePayload, "age"),
+  };
+}
+
+function resolveFingertipsDimensionId(lookup, label) {
+  const key = normaliseFingertipsLabel(label);
+  return key && lookup.has(key) ? lookup.get(key) : null;
+}
+
+function optionalCsvInteger(row, columns, names, get) {
+  for (const name of names) {
+    if (columns[name] === undefined) continue;
+    const raw = get(row, name);
+    if (!raw) continue;
+    const parsed = Number(raw);
+    if (!Number.isSafeInteger(parsed)) {
+      throw new Error(`Fingertips CSV ${name} must contain an integer ID.`);
+    }
+    return parsed;
+  }
+  return null;
+}
+
 async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0) {
     throw new OhidValidationError("indicator_id must be a positive integer.");
@@ -455,9 +512,10 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   }
 
   const api = "https://fingertips.phe.org.uk/api/";
-  const [availabilityResponse, areaTypesResponse] = await Promise.all([
+  const [availabilityResponse, areaTypesResponse, dimensionLookups] = await Promise.all([
     fetchFingertips(new URL("available_data", api)),
     fetchFingertips(new URL("area_types", api)),
+    fetchFingertipsDimensionLookups(api),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
@@ -520,7 +578,9 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
         area_name: get(values, "Area Name") || null,
         area_type: get(values, "Area Type") || null,
         sex: get(values, "Sex") || null,
+        sex_id: resolveFingertipsDimensionId(dimensionLookups.sexByName, get(values, "Sex")),
         age: get(values, "Age") || null,
+        age_id: resolveFingertipsDimensionId(dimensionLookups.ageByName, get(values, "Age")),
         category_type: get(values, "Category Type") || null,
         category: get(values, "Category") || null,
         period: period || null,
@@ -567,9 +627,10 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
   if (!confirmImport) return previewFingertipsIndicator(indicatorId, childAreaTypeId);
 
   const api = "https://fingertips.phe.org.uk/api/";
-  const [availabilityResponse, areaTypesResponse] = await Promise.all([
+  const [availabilityResponse, areaTypesResponse, dimensionLookups] = await Promise.all([
     fetchFingertips(new URL("available_data", api)),
     fetchFingertips(new URL("area_types", api)),
+    fetchFingertipsDimensionLookups(api),
   ]);
   if (!availabilityResponse.ok || !areaTypesResponse.ok) {
     throw new Error("Could not retrieve the Fingertips indicator/geography catalogue.");
@@ -737,13 +798,15 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
     const statistic = {
       period: get(row, "Time period") || null,
       period_sortable: Number.isSafeInteger(sortableNumber) ? sortableNumber : null,
-      sex_id: null,
+      sex_id: optionalCsvInteger(row, col, ["Sex ID", "SexId"], get) ??
+        resolveFingertipsDimensionId(dimensionLookups.sexByName, get(row, "Sex")),
       sex: get(row, "Sex") || null,
-      age_id: null,
+      age_id: optionalCsvInteger(row, col, ["Age ID", "AgeId"], get) ??
+        resolveFingertipsDimensionId(dimensionLookups.ageByName, get(row, "Age")),
       age_group: get(row, "Age") || null,
-      category_type_id: null,
+      category_type_id: optionalCsvInteger(row, col, ["Category Type ID", "CategoryTypeId"], get),
       category_type: get(row, "Category Type") || null,
-      category_id: null,
+      category_id: optionalCsvInteger(row, col, ["Category ID", "CategoryId"], get),
       category: get(row, "Category") || null,
       value,
       count: csvNumber(get(row, "Count")),
