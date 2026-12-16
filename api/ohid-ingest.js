@@ -1116,8 +1116,11 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
     const sortable=csvNumber(get(row,"Time period Sortable"));
     const statistic={
       period:get(row,"Time period") || null, period_sortable:Number.isSafeInteger(sortable)?sortable:null,
-      sex_id:null, sex:get(row,"Sex") || null, age_id:null, age_group:get(row,"Age") || null,
-      category_type_id:null, category_type:get(row,"Category Type") || null, category_id:null,
+      sex_id:optionalCsvInteger(row,col,["Sex ID","SexId"],get), sex:get(row,"Sex") || null,
+      age_id:optionalCsvInteger(row,col,["Age ID","AgeId"],get), age_group:get(row,"Age") || null,
+      category_type_id:optionalCsvInteger(row,col,["Category Type ID","CategoryTypeId"],get),
+      category_type:get(row,"Category Type") || null,
+      category_id:optionalCsvInteger(row,col,["Category ID","CategoryId"],get),
       category:get(row,"Category") || null, value, count:csvNumber(get(row,"Count")),
       denominator:csvNumber(get(row,"Denominator")), lower_ci_95:csvNumber(get(row,"Lower CI 95.0 limit")),
       upper_ci_95:csvNumber(get(row,"Upper CI 95.0 limit")), lower_ci_99:csvNumber(get(row,"Lower CI 99.8 limit")),
@@ -1159,6 +1162,12 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
     })),results
   };
   if (!confirmImport) return {...preview,message:"Grouped catalogue batch preview complete. No Supabase records were written."};
+
+  const dimensionLookups = await fetchFingertipsDimensionLookups(api);
+  for (const row of statisticRows) {
+    if (row.sex_id === null) row.sex_id = resolveFingertipsDimensionId(dimensionLookups.sexByName, row.sex);
+    if (row.age_id === null) row.age_id = resolveFingertipsDimensionId(dimensionLookups.ageByName, row.age_group);
+  }
 
   const supabase=getClient();
   if(!supabase) throw new Error("Server database configuration is incomplete.");
