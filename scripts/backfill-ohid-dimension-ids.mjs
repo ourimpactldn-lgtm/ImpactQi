@@ -11,18 +11,27 @@ function normaliseLabel(value) {
 
 function buildLookup(payload, dimension) {
   const rows = Array.isArray(payload) ? payload : Object.values(payload || {});
-  const lookup = new Map();
+  const idsByLabel = new Map();
   for (const row of rows) {
     const key = normaliseLabel(row?.Name);
     if (row?.Id === null || row?.Id === undefined || row?.Id === "") continue;
     const id = Number(row.Id);
     if (!key || !Number.isSafeInteger(id)) continue;
-    if (lookup.has(key) && lookup.get(key) !== id) {
-      throw new Error(`Official Fingertips ${dimension} lookup has conflicting IDs for "${row.Name}".`);
-    }
-    lookup.set(key, id);
+    if (!idsByLabel.has(key)) idsByLabel.set(key, new Set());
+    idsByLabel.get(key).add(id);
   }
-  return lookup;
+
+  const lookup = new Map();
+  const ambiguous = new Map();
+  for (const [key, ids] of idsByLabel) {
+    if (ids.size === 1) {
+      lookup.set(key, [...ids][0]);
+    } else {
+      ambiguous.set(key, [...ids].sort((a, b) => a - b));
+    }
+  }
+
+  return { lookup, ambiguous, dimension };
 }
 
 async function getLookup(endpoint, dimension) {
@@ -91,15 +100,19 @@ const sexGroups = new Map();
 const ageGroups = new Map();
 const unmatchedSex = new Map();
 const unmatchedAge = new Map();
+const ambiguousSex = new Map();
+const ambiguousAge = new Map();
 let sexCandidates = 0;
 let ageCandidates = 0;
 
 for (const row of rows) {
   if (row.sex_id === null && row.sex) {
     const key = normaliseLabel(row.sex);
-    if (sexLookup.has(key)) {
-      addToGroup(sexGroups, sexLookup.get(key), row.id);
+    if (sexLookup.lookup.has(key)) {
+      addToGroup(sexGroups, sexLookup.lookup.get(key), row.id);
       sexCandidates += 1;
+    } else if (sexLookup.ambiguous.has(key)) {
+      ambiguousSex.set(row.sex, (ambiguousSex.get(row.sex) || 0) + 1);
     } else {
       unmatchedSex.set(row.sex, (unmatchedSex.get(row.sex) || 0) + 1);
     }
@@ -109,9 +122,11 @@ for (const row of rows) {
 
   if (row.age_id === null && row.age_group) {
     const key = normaliseLabel(row.age_group);
-    if (ageLookup.has(key)) {
-      addToGroup(ageGroups, ageLookup.get(key), row.id);
+    if (ageLookup.lookup.has(key)) {
+      addToGroup(ageGroups, ageLookup.lookup.get(key), row.id);
       ageCandidates += 1;
+    } else if (ageLookup.ambiguous.has(key)) {
+      ambiguousAge.set(row.age_group, (ambiguousAge.get(row.age_group) || 0) + 1);
     } else {
       unmatchedAge.set(row.age_group, (unmatchedAge.get(row.age_group) || 0) + 1);
     }
@@ -127,6 +142,10 @@ const report = {
   age_rows_with_official_match: ageCandidates,
   sex_rows_unmatched: [...unmatchedSex.values()].reduce((sum, count) => sum + count, 0),
   age_rows_unmatched: [...unmatchedAge.values()].reduce((sum, count) => sum + count, 0),
+  sex_rows_ambiguous: [...ambiguousSex.values()].reduce((sum, count) => sum + count, 0),
+  age_rows_ambiguous: [...ambiguousAge.values()].reduce((sum, count) => sum + count, 0),
+  sex_ambiguous_labels: [...ambiguousSex.entries()].sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count, official_ids: sexLookup.ambiguous.get(normaliseLabel(label)) })),
+  age_ambiguous_labels: [...ambiguousAge.entries()].sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count, official_ids: ageLookup.ambiguous.get(normaliseLabel(label)) })),
   sex_unmatched_labels: [...unmatchedSex.entries()].sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count })),
   age_unmatched_labels: [...unmatchedAge.entries()].sort((a, b) => b[1] - a[1]).map(([label, count]) => ({ label, count })),
   category_type_ids_changed: 0,
