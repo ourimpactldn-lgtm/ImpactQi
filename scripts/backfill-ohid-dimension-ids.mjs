@@ -14,7 +14,8 @@ function buildLookup(payload, dimension) {
   const lookup = new Map();
   for (const row of rows) {
     const key = normaliseLabel(row?.Name);
-    const id = Number(row?.Id);
+    if (row?.Id === null || row?.Id === undefined || row?.Id === "") continue;
+    const id = Number(row.Id);
     if (!key || !Number.isSafeInteger(id)) continue;
     if (lookup.has(key) && lookup.get(key) !== id) {
       throw new Error(`Official Fingertips ${dimension} lookup has conflicting IDs for "${row.Name}".`);
