@@ -1564,6 +1564,9 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
         for (const row of data || []) indicatorMap.set(row.ohid_indicator_id, row.id);
       }
 
+      const dimensionLookups = await fetchFingertipsDimensionLookups("https://fingertips.phe.org.uk/api/");
+      await assertDimensionBackfillComplete(supabase, [...indicatorMap.values()], dimensionLookups);
+
       for (const batch of chunks(areaCodes)) {
         const { data, error } = await supabase
           .from("health_geographies")
@@ -1579,7 +1582,14 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
         if (!indicator_id) throw new Error(`Unknown OHID indicator ID: ${row.ohid_indicator_id}`);
         if (!geography_id) throw new Error(`Unknown geography area code: ${row.area_code}`);
         const { ohid_indicator_id, area_code, ...fields } = row;
-        return { ...fields, indicator_id, geography_id, import_run_id: runId };
+        return {
+          ...fields,
+          sex_id: fields.sex_id ?? resolveFingertipsDimensionId(dimensionLookups.sexByName, fields.sex),
+          age_id: fields.age_id ?? resolveFingertipsDimensionId(dimensionLookups.ageByName, fields.age_group),
+          indicator_id,
+          geography_id,
+          import_run_id: runId,
+        };
       });
 
       const conflictColumns = "indicator_id,geography_id,period,period_sortable,sex_id,sex,age_id,age_group,category_type_id,category_type,category_id,category";
