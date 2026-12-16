@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv, parseFingertipsCsvStream, normaliseFingertipsMappings } from "../api/ohid-ingest.js";
+import { validateOhidPayload, createOhidIngestHandler, parseFingertipsCsv, parseFingertipsCsvStream, normaliseFingertipsMappings, buildFingertipsDimensionMap } from "../api/ohid-ingest.js";
 
 function responseMock() {
   return {
@@ -11,6 +11,27 @@ function responseMock() {
     setHeader() {},
   };
 }
+
+test("maps Fingertips sex and age labels to official IDs without guessing", () => {
+  const sexes = buildFingertipsDimensionMap([
+    { Id: 1, Name: "Male" },
+    { Id: 2, Name: "Female" },
+    { Id: 4, Name: "Persons" },
+  ], "sex");
+  const ages = buildFingertipsDimensionMap([
+    { Id: 1, Name: "All ages" },
+    { Id: 298, Name: "19+ yrs" },
+  ], "age");
+
+  assert.equal(sexes.get("male"), 1);
+  assert.equal(sexes.get("persons"), 4);
+  assert.equal(ages.get("19+ yrs"), 298);
+  assert.equal(ages.has("unknown age"), false);
+  assert.throws(() => buildFingertipsDimensionMap([
+    { Id: 1, Name: "Male" },
+    { Id: 2, Name: " male " },
+  ], "sex"), /conflicting sex IDs/);
+});
 
 test("normalises a valid England OHID payload", () => {
   const result = validateOhidPayload({
