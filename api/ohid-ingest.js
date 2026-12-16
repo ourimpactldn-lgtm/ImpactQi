@@ -503,6 +503,53 @@ function optionalCsvInteger(row, columns, names, get) {
   return null;
 }
 
+async function assertDimensionBackfillComplete(client, indicatorIds, lookups) {
+  const ids = [...new Set(Array.isArray(indicatorIds) ? indicatorIds : [indicatorIds])];
+  let mappableMissing = 0;
+  const examples = [];
+  const pageSize = 1000;
+
+  for (const indicatorId of ids) {
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await client
+        .from("health_statistics")
+        .select("id,sex,sex_id,age_group,age_id")
+        .eq("indicator_id", indicatorId)
+        .or("sex_id.is.null,age_id.is.null")
+        .order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error) throw new Error("Could not verify existing dimension IDs before import: " + error.message);
+
+      for (const row of data || []) {
+        const missingSex = row.sex_id == null &&
+          resolveFingertipsDimensionId(lookups.sexByName, row.sex) !== null;
+        const missingAge = row.age_id == null &&
+          resolveFingertipsDimensionId(lookups.ageByName, row.age_group) !== null;
+        if (missingSex || missingAge) {
+          mappableMissing += 1;
+          if (examples.length < 5) {
+            examples.push({
+              observation_id: row.id,
+              sex: row.sex,
+              age_group: row.age_group,
+              missing_sex_id: missingSex,
+              missing_age_id: missingAge,
+            });
+          }
+        }
+      }
+
+      if (!data || data.length < pageSize) break;
+    }
+  }
+
+  if (mappableMissing) {
+    throw new Error(
+      `Safe import blocked: ${mappableMissing} existing observations still have missing sex/age IDs that official Fingertips lookups can resolve. Run scripts/backfill-ohid-dimension-ids.mjs in dry-run mode, review the report, then run it with --apply before importing. Examples: ${JSON.stringify(examples)}`
+    );
+  }
+}
+
 async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (!Number.isSafeInteger(indicatorId) || indicatorId <= 0) {
     throw new OhidValidationError("indicator_id must be a positive integer.");
@@ -834,6 +881,7 @@ export async function importFingertipsIndicator(indicatorId, childAreaTypeId, co
       throw new Error("Could not resolve internal UUID for OHID indicator " + indicatorId + ": " + (indicatorLookupError?.message || "indicator not found"));
     }
     indicatorUuid = indicatorRecord.id;
+    await assertDimensionBackfillComplete(supabase, indicatorUuid, dimensionLookups);
     await processRow(firstData.value);
     for (;;) {
       const next = await iterator.next();
@@ -1189,6 +1237,7 @@ async function importFingertipsCatalogueBatch(offset, limit, confirmImport, getC
       if(error) throw new Error("Could not resolve indicators: "+error.message);
       for(const item of data || []) indicatorMap.set(item.ohid_indicator_id,item.id);
     }
+    await assertDimensionBackfillComplete(supabase, [...indicatorMap.values()], dimensionLookups);
     const areaCodes=geographyRows.map(x=>x.area_code);
     for(const batch of chunks(areaCodes,500)){
       const {data,error}=await supabase.from("health_geographies").select("id,area_code").in("area_code",batch);
