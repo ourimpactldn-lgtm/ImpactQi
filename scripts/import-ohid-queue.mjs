@@ -69,7 +69,7 @@ function readConfig() {
     maxMappings: positiveInteger(process.env.OHID_MAX_MAPPINGS_PER_RUN, DEFAULTS.maxMappings, "OHID_MAX_MAPPINGS_PER_RUN", 20),
     maxRuntimeMinutes: positiveInteger(process.env.OHID_MAX_RUNTIME_MINUTES, DEFAULTS.maxRuntimeMinutes, "OHID_MAX_RUNTIME_MINUTES", 240),
     maxDatabaseMb: positiveInteger(process.env.OHID_MAX_DATABASE_MB, DEFAULTS.maxDatabaseMb, "OHID_MAX_DATABASE_MB", 450),
-    maxAttempts: positiveInteger(process.env.OHID_MAX_ATTEMPTS, DEFAULTS.maxAttempts, "OHID_MAX_ATTEMPTS", 3),
+    maxAttempts: DEFAULTS.maxAttempts,
   };
 }
 
