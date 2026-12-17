@@ -102,7 +102,7 @@ create or replace function public.get_ohid_database_size_bytes()
 returns bigint
 language sql
 stable
-security definer
+security invoker
 set search_path = ''
 as $$
   select pg_catalog.pg_database_size(pg_catalog.current_database());
