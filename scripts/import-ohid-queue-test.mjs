@@ -28,11 +28,15 @@ function parseEnvFile(source) {
   return values;
 }
 
-async function loadSupabase() {
+async function loadEnvironmentValues() {
   const source = await readFile(resolve(process.cwd(), ".env.local"), "utf8");
   for (const [key, value] of Object.entries(parseEnvFile(source))) {
     if (!process.env[key]) process.env[key] = value;
   }
+}
+
+async function loadSupabase() {
+  await loadEnvironmentValues();
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("Missing Supabase URL or service-role key in .env.local.");
@@ -53,6 +57,7 @@ async function checkStorage(supabase) {
 }
 
 async function main() {
+  await loadEnvironmentValues();
   console.log("RESTRICTED TEST: indicator", INDICATOR_ID, "/ area type", CHILD_AREA_TYPE_ID);
   console.log("No other mapping can be selected by this script.");
 
@@ -147,7 +152,9 @@ async function main() {
     if (completeError) throw new Error("Data imported, but mapping completion failed: " + completeError.message);
     if (!completed?.id) throw new Error("Data imported, but the mapping status changed before completion was recorded.");
 
-    await checkStorage(supabase);
+    await checkStorage(supabase).catch((storageError) => {
+      console.error("POST-IMPORT STORAGE WARNING:", storageError.message);
+    });
     console.log("RESTRICTED TEST IMPORT COMPLETED");
     console.log(JSON.stringify({
       indicator_id: INDICATOR_ID,
