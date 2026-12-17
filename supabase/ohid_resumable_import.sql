@@ -95,3 +95,54 @@ set status = 'completed', last_run_id = excluded.last_run_id,
     completed_at = greatest(coalesce(public.ohid_import_mappings.completed_at, '-infinity'::timestamptz),
                             coalesce(excluded.completed_at, '-infinity'::timestamptz)),
     updated_at = now();
+
+
+-- Operational safety: expose database size to the service-role worker.
+create or replace function public.get_ohid_database_size_bytes()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select pg_catalog.pg_database_size(pg_catalog.current_database());
+$$;
+revoke all on function public.get_ohid_database_size_bytes() from public, anon, authenticated;
+grant execute on function public.get_ohid_database_size_bytes() to service_role;
+
+-- Only claim mappings that have not exhausted the configured retry allowance.
+create or replace function public.claim_next_ohid_mapping()
+returns table (mapping_id uuid, indicator_id bigint, child_area_type_id bigint, attempts integer)
+language sql
+security invoker
+set search_path = ''
+as $$
+  with candidate as (
+    select m.id
+    from public.ohid_import_mappings as m
+    where m.attempts < 3
+      and (
+        m.status = 'pending'
+        or (m.status = 'running' and (m.lease_expires_at is null or m.lease_expires_at < now()))
+      )
+    order by
+      case when m.status = 'pending' then 0 else 1 end,
+      m.child_area_type_id,
+      m.indicator_id
+    for update skip locked
+    limit 1
+  )
+  update public.ohid_import_mappings as m
+  set status = 'running',
+      attempts = m.attempts + 1,
+      started_at = coalesce(m.started_at, now()),
+      last_attempt_at = now(),
+      lease_expires_at = now() + interval '5 minutes',
+      last_error = null,
+      updated_at = now()
+  from candidate
+  where m.id = candidate.id
+  returning m.id, m.indicator_id, m.child_area_type_id, m.attempts;
+$$;
+revoke all on function public.claim_next_ohid_mapping() from public, anon, authenticated;
+grant execute on function public.claim_next_ohid_mapping() to service_role;
