@@ -27,10 +27,14 @@ test("maps Fingertips sex and age labels to official IDs without guessing", () =
   assert.equal(sexes.get("persons"), 4);
   assert.equal(ages.get("19+ yrs"), 298);
   assert.equal(ages.has("unknown age"), false);
-  assert.throws(() => buildFingertipsDimensionMap([
-    { Id: 1, Name: "Male" },
-    { Id: 2, Name: " male " },
-  ], "sex"), /conflicting sex IDs/);
+  const ambiguousAges = buildFingertipsDimensionMap([
+    { Id: 325, Name: "36-64 yrs" },
+    { Id: 163, Name: "<75 yrs" },
+    { Id: 303, Name: "36-64 yrs" },
+  ], "age");
+  assert.equal(ambiguousAges.get("36-64 yrs"), null);
+  assert.equal(ambiguousAges.get("<75 yrs"), 163);
+  assert.equal(ambiguousAges.has("36-64 yrs"), true);
 });
 
 test("normalises a valid England OHID payload", () => {
