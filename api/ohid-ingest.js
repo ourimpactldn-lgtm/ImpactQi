@@ -459,10 +459,18 @@ export function buildFingertipsDimensionMap(payload, dimensionName) {
     const id = Number(row.Id);
     const key = normaliseFingertipsLabel(label);
     if (!key || !Number.isSafeInteger(id)) continue;
-    if (result.has(key) && result.get(key) !== id) {
-      throw new Error(`Fingertips returned conflicting ${dimensionName} IDs for "${label}".`);
+    if (result.has(key)) {
+      const existingId = result.get(key);
+      if (existingId === null) continue;
+      if (existingId !== id) {
+        // Fingertips can reuse a label for different dimension IDs.
+        // Preserve the ambiguity as null; never choose an ID by ordering.
+        result.set(key, null);
+        continue;
+      }
+    } else {
+      result.set(key, id);
     }
-    result.set(key, id);
   }
   return result;
 }
