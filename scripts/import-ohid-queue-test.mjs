@@ -118,6 +118,24 @@ async function main() {
   if (!claimed?.id) throw new Error("The mapping changed before it could be claimed. No import was started.");
 
   console.log("WRITE MODE CONFIRMED for indicator 108 / England only.");
+  let heartbeatError = null;
+  const heartbeat = setInterval(async () => {
+    try {
+      const { data, error } = await supabase.from("ohid_import_mappings")
+        .update({ lease_expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", mapping.id)
+        .eq("status", "running")
+        .eq("attempts", nextAttempt)
+        .select("id")
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data?.id) throw new Error("Restricted test mapping lease was lost.");
+    } catch (error) {
+      heartbeatError = error;
+      console.error("LEASE RENEWAL ERROR:", error.message || error);
+    }
+  }, 2 * 60 * 1000);
+
   try {
     const result = await importFingertipsIndicator(
       INDICATOR_ID,
@@ -125,6 +143,7 @@ async function main() {
       true,
       () => supabase
     );
+    if (heartbeatError) throw heartbeatError;
 
     const observationCount =
       (Number(result.statistics_inserted) || 0) +
@@ -181,6 +200,8 @@ async function main() {
       .eq("status", "running")
       .eq("attempts", nextAttempt);
     throw error;
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
