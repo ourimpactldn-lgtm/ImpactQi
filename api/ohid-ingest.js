@@ -606,11 +606,17 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
   if (missing.length) throw new Error("Fingertips CSV is missing required columns: " + missing.join(", ") + ".");
 
   const get = (values, name) => column[name] === undefined ? "" : (values[column[name]] || "").trim();
+  const dimensionLookups = await fetchFingertipsDimensionLookups(api);
   const areaCodes = new Set();
   const periods = new Set();
+  const naturalKeys = new Set();
+  const dimensionLabels = { sex: new Set(), age: new Set(), category_type: new Set(), category: new Set() };
   const sample = [];
   let observationRows = 0;
   let rowsWithAreaCode = 0;
+  let duplicateNaturalKeyRows = 0;
+  let nullValueRows = 0;
+  let suppressedRows = 0;
 
   for (;;) {
     const next = await iterator.next();
@@ -624,7 +630,26 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
       areaCodes.add(areaCode);
     }
     const period = get(values, "Time period");
+    const sortable = csvNumber(get(values, "Time period Sortable"));
+    const periodSortable = Number.isSafeInteger(sortable) ? sortable : null;
+    const sex = get(values, "Sex");
+    const age = get(values, "Age");
+    const categoryType = get(values, "Category Type");
+    const category = get(values, "Category");
+    if (sex) dimensionLabels.sex.add(sex);
+    if (age) dimensionLabels.age.add(age);
+    if (categoryType) dimensionLabels.category_type.add(categoryType);
+    if (category) dimensionLabels.category.add(category);
     if (period) periods.add(period);
+    const value = csvNumber(get(values, "Value"));
+    const valueNote = get(values, "Value note");
+    if (value === null) nullValueRows += 1;
+    if (value === null && /suppress/i.test(valueNote)) suppressedRows += 1;
+    if (areaCode) {
+      const key = JSON.stringify([areaCode, period || null, periodSortable, sex || null, age || null, categoryType || null, category || null]);
+      if (naturalKeys.has(key)) duplicateNaturalKeyRows += 1;
+      else naturalKeys.add(key);
+    }
     if (sample.length < 5) {
       sample.push({
         indicator_id: csvNumber(get(values, "Indicator ID")),
@@ -632,18 +657,24 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
         area_code: areaCode || null,
         area_name: get(values, "Area Name") || null,
         area_type: get(values, "Area Type") || null,
-        sex: get(values, "Sex") || null,
-        age: get(values, "Age") || null,
-        category_type: get(values, "Category Type") || null,
-        category: get(values, "Category") || null,
+        sex: sex || null,
+        age: age || null,
+        category_type: categoryType || null,
+        category: category || null,
         period: period || null,
-        value: csvNumber(get(values, "Value")),
+        value,
         count: csvNumber(get(values, "Count")),
         denominator: csvNumber(get(values, "Denominator")),
       });
     }
   }
 
+  const dimensionSummary = (lookup, labels) => [...labels].sort().map((label) => {
+    const key = normaliseFingertipsLabel(label);
+    const exists = lookup.has(key);
+    const id = exists ? lookup.get(key) : null;
+    return { label, status: !exists ? "unmapped" : id === null ? "ambiguous" : "mapped", id };
+  });
   const areaType = areaTypes.find((item) => Number(item.Id) === childAreaTypeId);
   return {
     ok: true,
@@ -657,12 +688,21 @@ async function previewFingertipsIndicator(indicatorId, childAreaTypeId) {
     streaming: true,
     observation_rows: observationRows,
     statistics_seen: observationRows,
-    statistics_inserted: rowsWithAreaCode,
-    statistics_skipped: observationRows - rowsWithAreaCode,
+    statistics_inserted: naturalKeys.size,
+    statistics_skipped: observationRows - naturalKeys.size,
+    duplicate_natural_key_rows: duplicateNaturalKeyRows,
+    null_value_rows: nullValueRows,
+    suppressed_rows: suppressedRows,
     geographies_seen: areaCodes.size,
     rows_with_area_code: rowsWithAreaCode,
     unique_geographies: areaCodes.size,
     unique_periods: periods.size,
+    dimension_labels: {
+      sex: dimensionSummary(dimensionLookups.sexByName, dimensionLabels.sex),
+      age: dimensionSummary(dimensionLookups.ageByName, dimensionLabels.age),
+      category_type: [...dimensionLabels.category_type].sort(),
+      category: [...dimensionLabels.category].sort(),
+    },
     csv_columns: headers,
     sample,
     message: "Indicator-specific streaming preview complete. No Supabase records were written.",
