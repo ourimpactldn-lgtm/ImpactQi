@@ -142,7 +142,7 @@ test("GET indicator preview is Preview-only and performs no database writes", as
   const originalVercelEnv = process.env.VERCEL_ENV;
   process.env.VERCEL_ENV = "preview";
   const headers = ["Indicator ID","Indicator Name","Parent Code","Parent Name","Area Code","Area Name","Area Type","Sex","Age","Category Type","Category","Time period","Value","Lower CI 95.0 limit","Upper CI 95.0 limit","Lower CI 99.8 limit","Upper CI 99.8 limit","Count","Denominator","Value note","Recent Trend","Compared to England value or percentiles","Compared to percentiles","Time period Sortable","New data","Compared to goal","Time period range"];
-  const csv = [headers.join(","),["108","Example indicator","E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","<75 yrs","","","2001","355.4","","","","","50","10000","","","","","2001","","",""].join(",")].join("\\r\\n");
+  const csv = [headers.join(","),["108","Example indicator","E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","<75 yrs","","","2001","355.4","","","","","50","10000","","","","","2001","","",""].join(",")].join("\r\n");
   globalThis.fetch = async (url) => {
     const value = String(url);
     if (value.includes("available_data")) return { ok: true, json: async () => [{ IndicatorId: 108, AreaTypeId: 502 }] };
