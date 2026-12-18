@@ -100,6 +100,39 @@ test("rejects missing or incorrect ingest secret", async () => {
   }
 });
 
+test("GET source diagnostic verifies Fingertips without database access", async () => {
+  const originalFetch = globalThis.fetch;
+  const headers = ["Indicator ID", "Indicator Name", "Area Code", "Area Name", "Area Type", "Time period", "Value"];
+  const csv = [
+    headers.join(","),
+    ["108", "Example indicator", "E92000001", "England", "England", "2024", "12.3"].join(","),
+  ].join("\\r\\n");
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.includes("available_data")) {
+      return { ok: true, json: async () => [{ IndicatorId: 108, AreaTypeId: 15 }] };
+    }
+    if (value.includes("area_types")) {
+      return { ok: true, json: async () => [{ Id: 15, Name: "England" }] };
+    }
+    return { ok: true, text: async () => csv };
+  };
+  let clientRequested = false;
+  const handler = createOhidIngestHandler({ getClient: () => { clientRequested = true; return null; } });
+  const res = responseMock();
+  try {
+    await handler({ method: "GET", url: "/api/ohid-ingest?source_check=true", headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.diagnostic_only, true);
+    assert.equal(res.body.database_changed, false);
+    assert.equal(res.body.sample.indicator_id, 108);
+    assert.equal(clientRequested, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("rejects unsupported request methods", async () => {
   const handler = createOhidIngestHandler();
   const res = responseMock();
