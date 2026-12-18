@@ -102,6 +102,8 @@ test("rejects missing or incorrect ingest secret", async () => {
 
 test("GET source diagnostic verifies Fingertips without database access", async () => {
   const originalFetch = globalThis.fetch;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "preview";
   const headers = ["Indicator ID", "Indicator Name", "Area Code", "Area Name", "Area Type", "Time period", "Value"];
   const csv = [
     headers.join(","),
@@ -130,6 +132,8 @@ test("GET source diagnostic verifies Fingertips without database access", async 
     assert.equal(clientRequested, false);
   } finally {
     globalThis.fetch = originalFetch;
+    if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = originalVercelEnv;
   }
 });
 
