@@ -1368,7 +1368,23 @@ async function handleHealthStatisticsRead(req, res, getClient) {
 
 export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) {
   return async function handler(req, res) {
-    if (req.method === "GET") return handleHealthStatisticsRead(req, res, getClient);
+    if (req.method === "GET") {
+      const params = new URL(req.url || "/", "https://impactqi.online").searchParams;
+      if (params.get("source_check") === "true") {
+        try {
+          const result = await inspectFingertipsSource();
+          return res.status(200).json(result);
+        } catch (error) {
+          console.error("OHID source diagnostic failed:", error?.message || "Unknown error");
+          return res.status(502).json({
+            ok: false,
+            diagnostic_only: true,
+            error: String(error?.message || "Fingertips source request failed.").slice(0, 1000),
+          });
+        }
+      }
+      return handleHealthStatisticsRead(req, res, getClient);
+    }
     if (req.method !== "POST") {
       res.setHeader?.("Allow", "POST");
       return res.status(405).json({ ok: false, error: "Method not allowed." });
