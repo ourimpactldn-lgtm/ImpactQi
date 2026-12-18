@@ -137,6 +137,37 @@ test("GET source diagnostic verifies Fingertips without database access", async 
   }
 });
 
+test("GET indicator preview is Preview-only and performs no database writes", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "preview";
+  const headers = ["Indicator ID","Indicator Name","Parent Code","Parent Name","Area Code","Area Name","Area Type","Sex","Age","Category Type","Category","Time period","Value","Lower CI 95.0 limit","Upper CI 95.0 limit","Lower CI 99.8 limit","Upper CI 99.8 limit","Count","Denominator","Value note","Recent Trend","Compared to England value or percentiles","Compared to percentiles","Time period Sortable","New data","Compared to goal","Time period range"];
+  const csv = [headers.join(","),["108","Example indicator","E92000001","England","E06000001","Example area","Upper tier local authorities (post 4/23)","Female","<75 yrs","","","2001","355.4","","","","","50","10000","","","","","2001","","",""].join(",")].join("\\r\\n");
+  globalThis.fetch = async (url) => {
+    const value = String(url);
+    if (value.includes("available_data")) return { ok: true, json: async () => [{ IndicatorId: 108, AreaTypeId: 502 }] };
+    if (value.includes("area_types")) return { ok: true, json: async () => [{ Id: 502, Name: "Upper tier local authorities (post 4/23)" }] };
+    return { ok: true, text: async () => csv };
+  };
+  let clientRequested = false;
+  const handler = createOhidIngestHandler({ getClient: () => { clientRequested = true; return null; } });
+  const res = responseMock();
+  try {
+    await handler({ method: "GET", url: "/api/ohid-ingest?preview_indicator=true&indicator_id=108&child_area_type_id=502", headers: {} }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.diagnostic_only, true);
+    assert.equal(res.body.database_changed, false);
+    assert.equal(res.body.indicator_id, 108);
+    assert.equal(res.body.child_area_type_id, 502);
+    assert.equal(res.body.observation_rows, 1);
+    assert.equal(clientRequested, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = originalVercelEnv;
+  }
+});
+
 test("rejects unsupported request methods", async () => {
   const handler = createOhidIngestHandler();
   const res = responseMock();
