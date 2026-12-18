@@ -147,6 +147,8 @@ test("GET indicator preview is Preview-only and performs no database writes", as
     const value = String(url);
     if (value.includes("available_data")) return { ok: true, json: async () => [{ IndicatorId: 108, AreaTypeId: 502 }] };
     if (value.includes("area_types")) return { ok: true, json: async () => [{ Id: 502, Name: "Upper tier local authorities (post 4/23)" }] };
+    if (value.includes("sexes")) return { ok: true, json: async () => [{ Id: 1, Name: "Male" }, { Id: 2, Name: "Female" }, { Id: 4, Name: "Persons" }] };
+    if (value.includes("ages")) return { ok: true, json: async () => [{ Id: 163, Name: "<75 yrs" }] };
     return { ok: true, text: async () => csv };
   };
   let clientRequested = false;
@@ -212,6 +214,8 @@ test("indicator import dry run transforms Fingertips CSV without writing to Supa
         { Id: 502, Name: "Upper tier local authorities (post 4/23)" }
       ] };
     }
+    if (value.includes("sexes")) return { ok: true, json: async () => [{ Id: 1, Name: "Male" }, { Id: 2, Name: "Female" }, { Id: 4, Name: "Persons" }] };
+    if (value.includes("ages")) return { ok: true, json: async () => [{ Id: 163, Name: "<75 yrs" }] };
     return { ok: true, text: async () => csv };
   };
   let clientRequested = false;
