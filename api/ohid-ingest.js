@@ -1370,19 +1370,24 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
   return async function handler(req, res) {
     if (req.method === "GET") {
       const params = new URL(req.url || "/", "https://impactqi.online").searchParams;
-      if (params.get("source_check") === "true") {
+      if (params.get("source_check") === "true" || params.get("preview_indicator") === "true") {
         if (process.env.VERCEL_ENV !== "preview") {
-          return res.status(404).json({ ok: false, error: "Source diagnostic is available only on Preview deployments." });
+          return res.status(404).json({ ok: false, error: "OHID diagnostics are available only on Preview deployments." });
         }
         try {
-          const result = await inspectFingertipsSource();
-          return res.status(200).json(result);
+          if (params.get("source_check") === "true") {
+            return res.status(200).json(await inspectFingertipsSource());
+          }
+          const indicatorId = Number(params.get("indicator_id"));
+          const childAreaTypeId = Number(params.get("child_area_type_id"));
+          return res.status(200).json(await previewFingertipsIndicator(indicatorId, childAreaTypeId));
         } catch (error) {
-          console.error("OHID source diagnostic failed:", error?.message || "Unknown error");
-          return res.status(502).json({
+          const isValidation = error instanceof OhidValidationError;
+          console.error("OHID Preview diagnostic failed:", error?.message || "Unknown error");
+          return res.status(isValidation ? 400 : 502).json({
             ok: false,
             diagnostic_only: true,
-            error: String(error?.message || "Fingertips source request failed.").slice(0, 1000),
+            error: String(error?.message || "OHID Preview diagnostic failed.").slice(0, 1000),
           });
         }
       }
