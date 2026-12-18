@@ -1371,6 +1371,9 @@ export function createOhidIngestHandler({ getClient = getSupabaseClient } = {}) 
     if (req.method === "GET") {
       const params = new URL(req.url || "/", "https://impactqi.online").searchParams;
       if (params.get("source_check") === "true") {
+        if (process.env.VERCEL_ENV !== "preview") {
+          return res.status(404).json({ ok: false, error: "Source diagnostic is available only on Preview deployments." });
+        }
         try {
           const result = await inspectFingertipsSource();
           return res.status(200).json(result);
