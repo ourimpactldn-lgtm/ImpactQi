@@ -106,7 +106,7 @@ test("GET source diagnostic verifies Fingertips without database access", async 
   const csv = [
     headers.join(","),
     ["108", "Example indicator", "E92000001", "England", "England", "2024", "12.3"].join(","),
-  ].join("\\r\\n");
+  ].join("\r\n");
   globalThis.fetch = async (url) => {
     const value = String(url);
     if (value.includes("available_data")) {
