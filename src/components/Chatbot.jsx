@@ -5,6 +5,8 @@ const quickPrompts = [
   "What training could help my team?",
   "How can you help with research?",
   "What do I get with membership?",
+  "Why do health outcomes vary by area?",
+  "How can organisations address health inequalities?",
 ];
 
 const contactEmail = "info@impactqi.online";
