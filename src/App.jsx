@@ -5759,10 +5759,16 @@ const mobileMenuItem = {
   fontWeight: 600,
   transition: "background 160ms ease, border-color 160ms ease, color 160ms ease",
 };
-const mobileNavigationItems = [
+const mainNavigationItems = [
   { page: "home", label: "Home" },
+  { page: "automation", label: "Automation & AI" },
+  { page: "training", label: "AI Training" },
+  { page: "governance", label: "Governance & Quality" },
+  { page: "film", label: "Film Project" },
+  { page: "research", label: "Research" },
   { page: "members", label: "Member Access" },
 ];
+const mobileNavigationItems = mainNavigationItems;
 
 function SiteFooter() {
   return (
@@ -6380,12 +6386,11 @@ export default function App() {
       gap: "12px",
     }}
   >
-          <button onClick={() => navigateTo("home", "/")} style={navButtonReset}>
-            <span style={navItemStyle("home")}>Home</span>
-          </button>
-          <button onClick={() => navigateTo("members", "/members")} style={navButtonReset}>
-            <span style={navItemStyle("members")}>Member Access</span>
-          </button>
+          {mainNavigationItems.map(({ page, label }) => (
+            <button key={page} onClick={() => navigateTo(page, pathFromPage(page))} style={navButtonReset}>
+              <span style={navItemStyle(page)}>{label}</span>
+            </button>
+          ))}
   </div>
 )}
       </nav>
