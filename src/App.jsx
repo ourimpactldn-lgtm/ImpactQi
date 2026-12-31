@@ -5761,15 +5761,6 @@ const mobileMenuItem = {
 };
 const mobileNavigationItems = [
   { page: "home", label: "Home" },
-  { page: "about", label: "About" },
-  { page: "services", label: "Services" },
-  { page: "contact", label: "Contact" },
-  { page: "automation", label: "Automation & AI" },
-  { page: "training", label: "AI Training" },
-  { page: "governance", label: "Governance & Quality" },
-  { page: "film", label: "Film Project" },
-  { page: "research", label: "Research" },
-  { page: "terms", label: "Terms" },
   { page: "members", label: "Member Access" },
 ];
 
@@ -5796,8 +5787,10 @@ function SiteFooter() {
         <div className="site-footer-brand">
           <strong>ImpactQi</strong>
           <span className="site-footer-tagline">Research-led insight. Human-centred transformation.</span>
+          <span className="site-footer-tagline">London, United Kingdom · We aim to reply within 24 hours.</span>
         </div>
         <nav className="site-footer-nav" aria-label="Footer">
+          <a className="site-footer-link" href="/about">About</a>
           <a className="site-footer-link" href="/services">Services</a>
           <a className="site-footer-link" href="/contact">Contact</a>
           <a className="site-footer-link" href="/terms-and-conditions">Terms &amp; Conditions</a>
@@ -6358,33 +6351,6 @@ export default function App() {
   >
           <button onClick={() => navigateTo("home", "/")} style={navButtonReset}>
             <span style={navItemStyle("home")}>Home</span>
-          </button>
-          <button onClick={() => navigateTo("about", "/about")} style={navButtonReset}>
-            <span style={navItemStyle("about")}>About</span>
-          </button>
-          <button onClick={() => navigateTo("services", "/services")} style={navButtonReset}>
-            <span style={navItemStyle("services")}>Services</span>
-          </button>
-          <button onClick={() => navigateTo("contact", "/contact")} style={navButtonReset}>
-            <span style={navItemStyle("contact")}>Contact</span>
-          </button>
-          <button onClick={() => navigateTo("automation", "/automation")} style={navButtonReset}>
-            <span style={navItemStyle("automation")}>Automation & AI</span>
-          </button>
-          <button onClick={() => navigateTo("training", "/training")} style={navButtonReset}>
-            <span style={navItemStyle("training")}>AI Training</span>
-          </button>
-          <button onClick={() => navigateTo("governance", "/governance")} style={navButtonReset}>
-            <span style={navItemStyle("governance")}>Governance & Quality</span>
-          </button>
-          <button onClick={() => navigateTo("film", "/film")} style={navButtonReset}>
-            <span style={navItemStyle("film")}>Film Project</span>
-          </button>
-          <button onClick={() => navigateTo("research", "/research")} style={navButtonReset}>
-            <span style={navItemStyle("research")}>Research</span>
-          </button>
-          <button onClick={() => navigateTo("terms", "/terms")} style={navButtonReset}>
-            <span style={navItemStyle("terms")}>Terms</span>
           </button>
           <button onClick={() => navigateTo("members", "/members")} style={navButtonReset}>
             <span style={navItemStyle("members")}>Member Access</span>

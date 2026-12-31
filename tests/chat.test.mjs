@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import handler, { buildProfessionalReply } from '../api/chat.js';
+import handler, { buildProfessionalReply, createChatHandler } from '../api/chat.js';
 
 test('returns a more helpful fallback for unsupported questions', () => {
   const reply = buildProfessionalReply('How can I build an AI strategy for my nonprofit?');
@@ -144,5 +144,65 @@ test('uses the site context and recent conversation for specific questions', asy
     global.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalKey;
+  }
+});
+
+test('uses the verified Groq provider when GROQ_API_KEY is configured', async () => {
+  const originalFetch = global.fetch;
+  let requestUrl;
+  let requestOptions;
+  global.fetch = async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'A live AI answer.' } }] }),
+    };
+  };
+  const localHandler = createChatHandler({ env: { GROQ_API_KEY: 'gsk_test_key' } });
+  const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+
+  try {
+    await localHandler({ method: 'POST', body: { message: 'Why is the sky blue?' } }, response);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.body.mode, 'ai');
+    assert.equal(response.body.reply, 'A live AI answer.');
+    assert.equal(requestUrl, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(requestOptions.headers.Authorization, 'Bearer gsk_test_key');
+    assert.equal(JSON.parse(requestOptions.body).model, 'openai/gpt-oss-20b');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('reports a clear error when the AI provider is not configured', async () => {
+  const localHandler = createChatHandler({ env: {} });
+  const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+
+  await localHandler({ method: 'POST', body: { message: 'Why is the sky blue?' } }, response);
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.body.mode, 'error');
+  assert.match(response.body.error, /not configured/i);
+  assert.match(response.body.error, /info@impactqi\.online/);
+});
+
+test('does not silently fall back to a scripted reply when the AI provider fails', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({ ok: false, status: 401, json: async () => ({}) });
+  const originalError = console.error;
+  console.error = () => {};
+  const localHandler = createChatHandler({ env: { GROQ_API_KEY: 'gsk_invalid_key' } });
+  const response = { status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+
+  try {
+    await localHandler({ method: 'POST', body: { message: 'Why is the sky blue?' } }, response);
+    assert.equal(response.statusCode, 502);
+    assert.equal(response.body.mode, 'error');
+    assert.match(response.body.error, /unavailable/i);
+    assert.equal(response.body.reply, undefined);
+  } finally {
+    global.fetch = originalFetch;
+    console.error = originalError;
   }
 });
