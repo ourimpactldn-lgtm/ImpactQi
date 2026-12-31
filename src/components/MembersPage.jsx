@@ -665,7 +665,7 @@ export default function MembersPage({ onNavigate }) {
           </section>
         )}
 
-        <button type="button" onClick={() => onNavigate("home")} style={{ marginTop: 24, padding: 0, color: "#93C5FD", background: "none", border: 0, cursor: "pointer", font: "inherit" }}>
+        <button type="button" onClick={() => onNavigate("home", "/")} style={{ marginTop: 24, padding: 0, color: "#93C5FD", background: "none", border: 0, cursor: "pointer", font: "inherit" }}>
           ← Back to ImpactQi
         </button>
       </div>

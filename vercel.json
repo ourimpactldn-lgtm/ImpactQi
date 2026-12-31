@@ -1,4 +1,3 @@
-
 {
   "crons": [
     {
@@ -7,9 +6,41 @@
     }
   ],
   "rewrites": [
+    { "source": "/about", "destination": "/" },
+    { "source": "/services", "destination": "/" },
+    { "source": "/contact", "destination": "/" },
+    { "source": "/research", "destination": "/" },
+    { "source": "/automation", "destination": "/" },
+    { "source": "/training", "destination": "/" },
+    { "source": "/governance", "destination": "/" },
+    { "source": "/film", "destination": "/" },
+    { "source": "/members", "destination": "/" },
+    { "source": "/membership", "destination": "/" },
+    { "source": "/admin/quotes", "destination": "/" },
+    { "source": "/request-quote", "destination": "/" },
+    { "source": "/book-consultation", "destination": "/" },
+    { "source": "/terms", "destination": "/" },
+    { "source": "/terms-and-conditions", "destination": "/" },
+    { "source": "/film/:slug*", "destination": "/" },
+    { "source": "/research/:slug*", "destination": "/" }
+  ],
+  "headers": [
     {
       "source": "/(.*)",
-      "destination": "/"
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()"
+        }
+      ]
     }
   ]
 }
