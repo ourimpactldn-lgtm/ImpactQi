@@ -10,6 +10,8 @@
     { "source": "/services", "destination": "/" },
     { "source": "/contact", "destination": "/" },
     { "source": "/research", "destination": "/" },
+    { "source": "/health-intelligence", "destination": "/" },
+    { "source": "/intelligence", "destination": "/" },
     { "source": "/automation", "destination": "/" },
     { "source": "/training", "destination": "/" },
     { "source": "/governance", "destination": "/" },

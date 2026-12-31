@@ -1,7 +1,7 @@
 /* global process */
-import { createRequestSupabaseClient, retrieveUnifiedContext, sourceReferences, compactPromptSources, publishedHealthClient } from "./lib/unified-context.js";
-import { createResearchRequestClient } from "./lib/cross-project.js";
-import { safeContextErrorResponse } from "./lib/api-errors.js";
+import { createRequestSupabaseClient, retrieveUnifiedContext, sourceReferences, compactPromptSources, publishedHealthClient } from "../lib/unified-context.js";
+import { createResearchRequestClient } from "../lib/cross-project.js";
+import { safeContextErrorResponse } from "../lib/api-errors.js";
 
 const quoteFormUrl = "/request-quote";
 

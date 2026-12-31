@@ -1,6 +1,6 @@
 /* global process */
 import Stripe from "stripe";
-import { getPaidMemberCheckout, MemberCheckoutError } from "./lib/member-checkout.js";
+import { getPaidMemberCheckout, MemberCheckoutError } from "../lib/member-checkout.js";
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });

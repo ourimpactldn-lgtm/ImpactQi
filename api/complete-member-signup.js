@@ -1,7 +1,7 @@
 /* global process */
 import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
-import { getPaidMemberCheckout, MemberCheckoutError, normalizeMemberEmail } from "./lib/member-checkout.js";
+import { getPaidMemberCheckout, MemberCheckoutError, normalizeMemberEmail } from "../lib/member-checkout.js";
 
 async function getAuthenticatedUser(req) {
   const authorization = req.headers.authorization;

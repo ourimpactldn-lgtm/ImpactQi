@@ -4250,7 +4250,7 @@ useEffect(() => {
             >
               <button
                 style={primaryButton}
-                onClick={() => onNavigate("services", "/services")}
+                onClick={() => onNavigate("book-consultation", "/book-consultation")}
               >
                 Book a Strategic Consultation
               </button>
@@ -5790,8 +5790,6 @@ function SiteFooter() {
           <span className="site-footer-tagline">London, United Kingdom · We aim to reply within 24 hours.</span>
         </div>
         <nav className="site-footer-nav" aria-label="Footer">
-          <a className="site-footer-link" href="/about">About</a>
-          <a className="site-footer-link" href="/services">Services</a>
           <a className="site-footer-link" href="/contact">Contact</a>
           <a className="site-footer-link" href="/terms-and-conditions">Terms &amp; Conditions</a>
           <a className="site-footer-link" href="mailto:info@impactqi.online">info@impactqi.online</a>
@@ -5808,8 +5806,10 @@ function SiteFooter() {
 
 const ROUTES = [
   { path: "/", page: "home", title: "ImpactQi | AI Automation, Research & Creative Digital Transformation", description: "ImpactQi helps organisations unlock intelligent automation, evidence-based research, documentary storytelling, and workforce capability building through strategic digital transformation." },
-  { path: "/about", page: "about", title: "About | ImpactQi", description: "About ImpactQi: research-led insight and human-centred digital transformation for public health, education and community organisations." },
-  { path: "/services", page: "services", title: "Services | ImpactQi", description: "ImpactQi services: AI & digital solutions, film production, research & insights, and training & workshops." },
+  { path: "/about", page: "about", title: "Work in progress | ImpactQi", description: "This page is in progress and not available to the public yet.", noIndex: true },
+  { path: "/services", page: "services", title: "Work in progress | ImpactQi", description: "This page is in progress and not available to the public yet.", noIndex: true },
+  { path: "/health-intelligence", page: "health-intelligence", title: "Work in progress | ImpactQi", description: "This page is in progress and not available to the public yet.", noIndex: true },
+  { path: "/intelligence", page: "intelligence", title: "Work in progress | ImpactQi", description: "This page is in progress and not available to the public yet.", noIndex: true },
   { path: "/contact", page: "contact", title: "Contact | ImpactQi", description: "Get in touch with ImpactQi for AI automation, research, film and training enquiries." },
   { path: "/research", page: "research", title: "Research | ImpactQi", description: "Published public health research and evidence from ImpactQi." },
   { path: "/automation", page: "automation", title: "Automation & AI | ImpactQi", description: "Intelligent automation and AI agent solutions for service delivery." },
@@ -5960,6 +5960,37 @@ function NotFound() {
       <h1 style={{ fontSize: "56px", margin: "0 0 16px", letterSpacing: "-1px", color: "white" }}>Page not found</h1>
       <p style={{ color: "#CBD5E1", fontSize: "18px", maxWidth: "560px", margin: "0 0 32px" }}>
         The page you're looking for isn't available. Check the URL or return to the homepage.
+      </p>
+      <a href="/" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+        Return to homepage
+      </a>
+    </section>
+  );
+}
+
+const WORK_IN_PROGRESS_PAGES = new Set(["about", "services", "health-intelligence", "intelligence"]);
+
+function WorkInProgressPage() {
+  return (
+    <section
+      style={{
+        width: "100%",
+        minHeight: "100vh",
+        padding: "140px 80px 100px",
+        background: "#07111F",
+        color: "white",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+      }}
+    >
+      <p style={{ color: "#60A5FA", textTransform: "uppercase", letterSpacing: "1.4px", fontWeight: 700, marginBottom: "18px" }}>Work in progress</p>
+      <h1 style={{ fontSize: "56px", lineHeight: "1.1", letterSpacing: "-2px", margin: "0 0 20px" }}>This page is not ready yet</h1>
+      <p style={{ color: "#CBD5E1", fontSize: "18px", lineHeight: "1.8", maxWidth: "620px", margin: "0 0 32px" }}>
+        We are still working on this page. It is hidden from the public for now.
       </p>
       <a href="/" style={{ ...primaryButton, textDecoration: "none", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         Return to homepage
@@ -6462,8 +6493,8 @@ export default function App() {
         <BookConsultationPage />
       ) : activePage === "admin-quotes" ? (
         <AdminQuotesPage />
-      ) : activePage === "about" ? (
-        <AboutPage />
+      ) : WORK_IN_PROGRESS_PAGES.has(activePage) ? (
+        <WorkInProgressPage />
       ) : activePage === "research" ? (
         <ResearchPage />
       ) : activePage === "film" ? (
@@ -6474,8 +6505,6 @@ export default function App() {
         <TrainingPage />
       ) : activePage === "governance" ? (
         <GovernancePage />
-      ) : activePage === "services" ? (
-        <ServicesPage />
       ) : activePage === "members" ? (
         <MembersPage onNavigate={navigateTo} />
       ) : activePage === "terms" ? (
