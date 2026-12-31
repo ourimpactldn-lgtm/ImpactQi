@@ -88,13 +88,7 @@ export default function Chatbot() {
       });
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const message = typeof data.error === "string" && data.error.trim()
-          ? data.error
-          : "I’m sorry, I could not reply just now. Please try again, or email the ImpactQi team and someone will be happy to help.";
-        const error = new Error(message);
-        error.userFacing = true;
-        throw error;
+        throw new Error(`HTTP ${res.status}`);
       }
 
       const data = await res.json();
@@ -114,9 +108,7 @@ export default function Chatbot() {
         ...prev,
         {
           role: "bot",
-          text: error.userFacing
-            ? error.message
-            : "I’m sorry, I could not reply just now. Please try again, or email the ImpactQi team and someone will be happy to help.",
+          text: "I’m sorry, I could not reply just now. Please try again, or email the ImpactQi team and someone will be happy to help.",
           escalate: true,
           timestamp: Date.now(),
         },

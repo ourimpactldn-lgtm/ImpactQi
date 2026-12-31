@@ -171,9 +171,6 @@ export default function MembersPage({ onNavigate }) {
       const params = new URLSearchParams(window.location.search);
       const next = params.get("next");
       if (
-        (params.get("checkout") === "success" ||
-          params.get("checkout") === "signup_success" ||
-          params.has("checkout_session_id")) &&
         next?.startsWith("/") &&
         !next.startsWith("//") &&
         next !== "/members"
@@ -592,6 +589,14 @@ export default function MembersPage({ onNavigate }) {
             </form>
 
             <div className="members-resource-grid">
+              <article className="members-resource">
+                <h3>Health Statistics Explorer</h3>
+                <p>Explore population health indicators, local authority comparisons and demographic breakdowns from OHID Fingertips.</p>
+                <button type="button" className="members-secondary" style={{ marginTop: 18 }} onClick={() => window.location.assign("/health-statistics")}>
+                  Open Health Data →
+                </button>
+                <span className="members-status">Active member benefit</span>
+              </article>
               {resources.map((resource) => (
                 <article className="members-resource" key={resource.title}>
                   <h3>{resource.title}</h3>
@@ -665,7 +670,7 @@ export default function MembersPage({ onNavigate }) {
           </section>
         )}
 
-        <button type="button" onClick={() => onNavigate("home", "/")} style={{ marginTop: 24, padding: 0, color: "#93C5FD", background: "none", border: 0, cursor: "pointer", font: "inherit" }}>
+        <button type="button" onClick={() => onNavigate("home")} style={{ marginTop: 24, padding: 0, color: "#93C5FD", background: "none", border: 0, cursor: "pointer", font: "inherit" }}>
           ← Back to ImpactQi
         </button>
       </div>

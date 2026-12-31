@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getPaidMemberCheckout } from "../lib/member-checkout.js";
+import { getPaidMemberCheckout } from "../api/lib/member-checkout.js";
 
 function createStripeMock(session) {
   return {
